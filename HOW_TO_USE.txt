@@ -290,6 +290,13 @@ game's pitches never change). The velocity is the pitch's release
 speed ("startSpeed") as tracked by MLB's Statcast system; on the rare
 pitch the tracking missed, that pitch is simply omitted.
 
+From that same feed each pitch also carries spin rate, horizontal and
+vertical break (both raw and gravity-removed "induced" vertical break),
+release extension, the strike-zone region it crossed, and its outcome
+(ball / called strike / swinging strike / foul / in play). Nothing in
+the CLI plots these yet -- they're the raw material for swing-and-miss
+rates and pitch-movement tracking.
+
 
 TEAM STANDINGS (--standings)
 ------------------------------

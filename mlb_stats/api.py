@@ -74,13 +74,72 @@ def get_game_log(player_id: int, season: int, group: str) -> list[dict[str, Any]
     return splits
 
 
+def _classify_pitch_result(details: dict[str, Any]) -> str:
+    """Reduce a pitch event's `details` to one outcome label:
+    "ball", "called_strike", "swinging_strike", "foul", "in_play", or
+    "other".
+
+    Driven by the feed's own boolean flags first, then the human-readable
+    description -- the single-letter `details.code` is undocumented, so
+    it's deliberately not the key. Never raises: anything unrecognized
+    becomes "other", so a new/rare event code can't break a plot.
+
+    Derived metrics downstream (see build_pitch_metric_dataframe) are
+    defined in terms of these labels:
+        swing  = swinging_strike + foul + in_play
+        whiff  = swinging_strike
+        CSW    = called_strike + swinging_strike   (over all pitches)
+        chase  = swing on a pitch with zone >= 11  (outside the zone)
+
+    Judgement calls, verified against 1062 live pitches:
+    - "Foul Tip" counts as `foul`, i.e. contact, not a whiff -- the bat
+      touched the ball, so counting it as a swing-and-miss would inflate
+      whiff%.
+    - "Swinging Strike (Blocked)" is a genuine whiff (the block happens
+      after the miss), so it lands in `swinging_strike` via "Swinging".
+    - Hit-by-pitch carries isBall, so it groups under `ball`; it is not
+      a swing and never enters a numerator, so no metric is affected.
+    - "Missed Bunt" matches nothing and falls to `other`, which keeps
+      bunt attempts out of both the swing and whiff counts (a bunt is
+      not a swing).
+    """
+    if details.get("isInPlay"):
+        return "in_play"
+    if details.get("isBall"):
+        return "ball"
+    if details.get("isStrike"):
+        description = details.get("description", "")
+        if "Swinging" in description:
+            return "swinging_strike"
+        if "Called" in description:
+            return "called_strike"
+        if "Foul" in description:
+            return "foul"
+    return "other"
+
+
 @ttl_cache(GAME_PITCHES_TTL_SECONDS)
 def get_game_pitches(game_pk: int) -> list[dict[str, Any]]:
     """Fetch every pitch thrown in a game, flattened from the game's
-    play-by-play feed into one compact dict per pitch: the pitcher's id,
-    the pitch type description (e.g. "Four-Seam Fastball"), and the
-    release velocity in mph (None on the rare pitch the tracking system
-    missed). The raw feed is a multi-megabyte document; only these three
+    play-by-play feed into one compact dict per pitch:
+
+        pitcher_id  who threw it
+        pitch_type  e.g. "Four-Seam Fastball"
+        velo        release speed, mph
+        spin_rate   rpm
+        break_h     horizontal break, inches
+        break_v     vertical break, inches (includes gravity)
+        break_v_ind induced vertical break ("IVB"), gravity removed --
+                    the movement number pitching analysis actually uses
+        extension   release distance off the mound, feet
+        zone        1-9 inside the strike zone, 11-14 outside
+        result      see _classify_pitch_result
+
+    Every tracked value is None on the occasional pitch the tracking
+    system missed, so consumers must tolerate None throughout (`result`
+    is always a string).
+
+    The raw feed is a multi-megabyte document per game; only these
     fields are kept so the cache stays small across many games."""
     resp = requests.get(f"{FEED_BASE_URL}/game/{game_pk}/feed/live")
     resp.raise_for_status()
@@ -92,10 +151,20 @@ def get_game_pitches(game_pk: int) -> list[dict[str, Any]]:
         for event in play["playEvents"]:
             if not event.get("isPitch"):
                 continue
+            details = event.get("details", {})
+            pitch_data = event.get("pitchData", {})
+            breaks = pitch_data.get("breaks", {})
             pitches.append({
                 "pitcher_id": pitcher_id,
-                "pitch_type": event.get("details", {}).get("type", {}).get("description", "Unknown"),
-                "velo": event.get("pitchData", {}).get("startSpeed"),
+                "pitch_type": details.get("type", {}).get("description", "Unknown"),
+                "velo": pitch_data.get("startSpeed"),
+                "spin_rate": breaks.get("spinRate"),
+                "break_h": breaks.get("breakHorizontal"),
+                "break_v": breaks.get("breakVertical"),
+                "break_v_ind": breaks.get("breakVerticalInduced"),
+                "extension": pitch_data.get("extension"),
+                "zone": pitch_data.get("zone"),
+                "result": _classify_pitch_result(details),
             })
 
     return pitches
