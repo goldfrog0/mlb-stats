@@ -46,9 +46,11 @@ Pitching:
   bb9    Walks per 9 innings
   fip    Fielding Independent Pitching
   pwar   Pitching WAR, approximate (see "A note on bwar/pwar" below)
-  whiff  Whiff% -- swings and misses per swing
-  csw    CSW% -- called strikes + whiffs per pitch
-  chase  Chase% -- swings at pitches outside the zone, per such pitch
+  whiff      Whiff% -- swings and misses per swing
+  csw        CSW% -- called strikes + whiffs per pitch
+  chase      Chase% -- swings at pitches outside the zone, per such pitch
+  exit_velo  Opponents' average exit velocity off the bat (mph)
+  hard_hit   Hard-Hit% -- batted balls at 95+ mph, per batted ball
 
 Batting:
   avg    Batting average
@@ -82,15 +84,29 @@ will be close but not perfectly official.
 A note on win_pct: also computed locally rather than from the API's
 own (pre-rounded) season record, for full precision.
 
-A note on whiff/csw/chase ("plate discipline"): these come from each
-game's play-by-play feed rather than its box score, so they cost one
-extra API call per game the first time (cached 24 hours afterwards) and
-are slower to load than the box-score stats. Definitions used here:
+A note on the pitch-level stats (whiff, csw, chase, exit_velo,
+hard_hit): these come from each game's play-by-play feed rather than
+its box score, so they cost one extra API call per game the first time
+(cached 24 hours afterwards) and are slower to load than the box-score
+stats. Definitions used here:
 
-  swing  = the batter offered -- swinging strike, foul, or ball in play
-  whiff% = whiffs / swings
-  csw%   = (called strikes + whiffs) / all pitches
-  chase% = swings at pitches outside the strike zone / those pitches
+  swing      = the batter offered -- swinging strike, foul, or in play
+  whiff%     = whiffs / swings
+  csw%       = (called strikes + whiffs) / all pitches
+  chase%     = swings at pitches outside the strike zone / those pitches
+  exit_velo  = mean exit velocity of batted balls, mph
+  hard_hit%  = batted balls at 95+ mph / batted balls
+
+Mind the direction: for whiff/csw/chase, higher is better for the
+pitcher. For exit_velo and hard_hit it's the reverse -- those measure
+how well hitters are squaring him up, so lower is better.
+
+The 95 mph hard-hit line is the standard definition, applied to the
+measured exit velocity. The feed does ship its own soft/medium/hard
+label, but it disagrees badly with that convention (it called 9 balls
+"hard" in a sample where 40 cleared 95 mph), so it's ignored. A batted
+ball whose exit velocity went untracked sits out of both the count and
+the average rather than being counted as a zero.
 
 A foul tip counts as contact rather than a whiff, and a bunt attempt
 isn't counted as a swing at all. A pitch whose location the tracking

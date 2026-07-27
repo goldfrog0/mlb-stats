@@ -132,6 +132,30 @@ STAT_CONFIGS: dict[str, StatConfig] = {
         "denominator_fields": ["out_zone_pitches"],
         "multiplier": 100,
     },
+    # Contact quality: how hard hitters actually hit the ball. Note the
+    # direction reverses -- unlike the three above, LOWER is better for
+    # the pitcher.
+    "exit_velo": {
+        # A mean, not a percentage: summed exit velocities over batted
+        # balls. That's still numerator/denominator, so the ordinary rate
+        # machinery rolls it up correctly with no special case.
+        "label": "Opp Exit Velo (mph)",
+        "group": "pitching",
+        "cumulative_field": None,
+        "computation": "pitch_events",
+        "numerator_fields": {"exit_velo_sum": 1},
+        "denominator_fields": ["balls_in_play"],
+        "multiplier": 1,
+    },
+    "hard_hit": {
+        "label": "Hard-Hit%",
+        "group": "pitching",
+        "cumulative_field": None,
+        "computation": "pitch_events",
+        "numerator_fields": {"hard_hits": 1},
+        "denominator_fields": ["balls_in_play"],
+        "multiplier": 100,
+    },
     "avg": {
         "label": "AVG",
         "group": "batting",

@@ -163,16 +163,19 @@ def _pitch(
     pitch_type: str, velo: float | None, result: str, zone: int | None,
     spin: float | None, break_h: float | None, break_v_ind: float | None,
     extension: float | None, pitcher_id: int = PITCHER_ID,
+    hit_speed: float | None = None, hit_angle: float | None = None,
 ) -> dict[str, Any]:
     """One pitch in the shape get_game_pitches returns it. break_v (which
     includes gravity) is derived from the induced value so the two stay
-    self-consistent without another hand-maintained column."""
+    self-consistent without another hand-maintained column. hit_speed/
+    hit_angle are None unless the ball was put in play."""
     return {
         "pitcher_id": pitcher_id, "pitch_type": pitch_type, "velo": velo,
         "spin_rate": spin, "break_h": break_h,
         "break_v": None if break_v_ind is None else break_v_ind - 28.0,
         "break_v_ind": break_v_ind, "extension": extension,
         "zone": zone, "result": result,
+        "hit_speed": hit_speed, "hit_angle": hit_angle,
     }
 
 
@@ -204,6 +207,10 @@ def game_pitches_by_pk() -> dict[int, list[dict[str, Any]]]:
 
     Mean spin is a round number per game -- 2300 rpm (111), 2500 rpm (222) --
     so the "stuff stays flat" control channel is easy to assert.
+
+    Contact quality: game 111 has NO balls in play (so exit velo and
+    hard-hit% are undefined there), game 222 has one at 96.0 mph, which
+    is above the 95 mph hard-hit threshold.
     """
     return {
         111: [
@@ -216,9 +223,37 @@ def game_pitches_by_pk() -> dict[int, list[dict[str, Any]]]:
         ],
         222: [
             _pitch("Four-Seam Fastball", 98.5, "called_strike", 4, 2450.0, 8.2, 17.5, 7.1),
-            _pitch("Curveball", 84.0, "in_play", 12, 2550.0, -6.0, -8.0, 6.9),
+            _pitch("Curveball", 84.0, "in_play", 12, 2550.0, -6.0, -8.0, 6.9,
+                   hit_speed=96.0, hit_angle=12.0),
         ],
     }
+
+
+@pytest.fixture
+def batted_ball_pitches() -> list[dict[str, Any]]:
+    """Five pitches by PITCHER_ID, four of them batted balls chosen to sit
+    either side of the 95.0 mph hard-hit line -- 100.0 and 95.0 are hard
+    hit (the threshold is inclusive), 94.9 and 80.0 are not:
+
+        balls in play 4 | exit velo sum 369.9 | mean 92.475
+        hard hits 2 -> hard-hit 50.0%
+
+    The fifth is a ball in play the tracking system missed (no
+    hit_speed), which must be excluded from both count and sum rather
+    than counted as zero.
+    """
+    return [
+        _pitch("Four-Seam Fastball", 97.0, "in_play", 5, 2400.0, 8.0, 17.0, 6.9,
+               hit_speed=100.0, hit_angle=15.0),
+        _pitch("Four-Seam Fastball", 96.0, "in_play", 4, 2380.0, 8.0, 17.0, 6.9,
+               hit_speed=95.0, hit_angle=10.0),
+        _pitch("Slider", 86.0, "in_play", 6, 2200.0, -4.0, 1.0, 6.8,
+               hit_speed=94.9, hit_angle=20.0),
+        _pitch("Slider", 85.0, "in_play", 13, 2200.0, -4.0, 1.0, 6.8,
+               hit_speed=80.0, hit_angle=-5.0),
+        # In play, but the exit velocity went untracked.
+        _pitch("Splitter", 88.0, "in_play", 8, 900.0, 2.0, 2.0, 6.9),
+    ]
 
 
 @pytest.fixture
