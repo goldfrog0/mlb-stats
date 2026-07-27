@@ -29,10 +29,12 @@ from mlb_stats.plots import (
     filter_games_by_date,
     filter_pitch_type,
     filter_splits_by_date,
+    format_before_after_table,
     format_pitch_comparison_table,
     format_pitch_table,
     format_standings_table,
     format_stat_table,
+    mark_date_warning,
     pitch_velocity_by_game,
     plot_pitch_velocities,
     plot_pitch_velocity_comparison,
@@ -121,6 +123,13 @@ def _load_standings_dataframe(division_name: str, season: int) -> tuple[pd.DataF
     team_records = get_division_standings(division_id, season)
     df = build_standings_dataframe(team_records)
     return df, full_name
+
+
+def _warn_mark_date(df: pd.DataFrame, mark_date: str) -> None:
+    """Print the out-of-range note once, if there is one."""
+    warning = mark_date_warning(df, mark_date)
+    if warning:
+        print(warning)
 
 
 def _slugify(name: str) -> str:
@@ -241,6 +250,11 @@ def main() -> None:
                              "full-season; only the player's games are narrowed")
     parser.add_argument("--end-date", type=str, default=None, metavar="YYYY-MM-DD",
                         help="Skip games after this date (inclusive)")
+    parser.add_argument("--mark-date", type=str, default=None, metavar="YYYY-MM-DD",
+                        help="Draw a dashed vertical line at this date -- for marking when "
+                             "something changed mid-season. With --table, also prints a "
+                             "before/after summary (games, mean, change) for each series, "
+                             "counting the marked date itself as 'after'")
     parser.add_argument("--season", type=int, default=CURRENT_YEAR, help=f"Season year (default: {CURRENT_YEAR})")
     parser.add_argument("--window", type=int, default=DEFAULT_WINDOW,
                         help=f"Rolling average window (default: {DEFAULT_WINDOW})")
@@ -268,6 +282,9 @@ def main() -> None:
         parser.error("player is required unless --standings is given")
     if (args.start_date or args.end_date) and args.standings:
         parser.error("--start-date/--end-date don't apply to --standings "
+                     "(standings are a single current snapshot)")
+    if args.mark_date and args.standings:
+        parser.error("--mark-date doesn't apply to --standings "
                      "(standings are a single current snapshot)")
     if args.pitch_type and not args.velo:
         parser.error("--pitch-type only applies to --velo")
@@ -316,9 +333,12 @@ def main() -> None:
                 save_path = _auto_filename_velo_compare(
                     name1, name2, pitch_type, args.season, args.layout, bool(args.box))
 
+            if args.mark_date:
+                _warn_mark_date(by_game1, args.mark_date)
+
             plot_pitch_velocity_comparison(by_game1, name1, by_game2, name2, args.season,
                                             pitch_type, layout=args.layout, save_path=save_path,
-                                            box=bool(args.box))
+                                            box=bool(args.box), mark_date=args.mark_date)
         elif args.velo:
             df, full_name = _load_pitch_dataframe(args.player, args.season, args.start_date, args.end_date)
             if args.pitch_type:
@@ -334,7 +354,11 @@ def main() -> None:
                 save_path = _auto_filename_velo(
                     full_name, args.season, args.start_date, args.end_date, args.box)
 
-            plot_pitch_velocities(df, full_name, args.season, save_path=save_path, box=args.box)
+            if args.mark_date:
+                _warn_mark_date(df, args.mark_date)
+
+            plot_pitch_velocities(df, full_name, args.season, save_path=save_path,
+                                  box=args.box, mark_date=args.mark_date)
         elif args.player2:
             df1, name1 = _load_stat_dataframe(args.player, args.season, args.stat, args.window,
                                               args.start_date, args.end_date)
@@ -346,6 +370,9 @@ def main() -> None:
                     print(f"\n{name}")
                     print("-" * len(name))
                     print(format_stat_table(df, args.stat))
+                    if args.mark_date:
+                        print(f"\nBefore/after {args.mark_date}:")
+                        print(format_before_after_table(df, args.mark_date, args.stat))
 
             save_path = args.save
             if save_path == AUTO_SAVE:
@@ -355,9 +382,13 @@ def main() -> None:
                     args.start_date, args.end_date,
                 )
 
+            if args.mark_date:
+                _warn_mark_date(df1, args.mark_date)
+
             plot_stat_comparison(df1, name1, df2, name2, args.season, args.window, args.stat,
                                   save_path=save_path, show_cumulative=args.show_cumulative,
-                                  layout=args.layout, show_diff=args.diff)
+                                  layout=args.layout, show_diff=args.diff,
+                                  mark_date=args.mark_date)
         else:
             df, full_name = _load_stat_dataframe(args.player, args.season, args.stat, args.window,
                                                  args.start_date, args.end_date)
@@ -366,13 +397,20 @@ def main() -> None:
                 print(f"\n{full_name}")
                 print("-" * len(full_name))
                 print(format_stat_table(df, args.stat))
+                if args.mark_date:
+                    print(f"\nBefore/after {args.mark_date}:")
+                    print(format_before_after_table(df, args.mark_date, args.stat))
 
             save_path = args.save
             if save_path == AUTO_SAVE:
                 save_path = _auto_filename_single(full_name, args.stat, args.season, args.window,
                                                   args.start_date, args.end_date)
 
-            plot_stat(df, full_name, args.season, args.window, args.stat, save_path=save_path)
+            if args.mark_date:
+                _warn_mark_date(df, args.mark_date)
+
+            plot_stat(df, full_name, args.season, args.window, args.stat,
+                      save_path=save_path, mark_date=args.mark_date)
 
     except ValueError as e:
         print(f"Error: {e}")

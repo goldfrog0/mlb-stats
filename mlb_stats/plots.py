@@ -420,6 +420,75 @@ def format_stat_table(df: pd.DataFrame, stat_key: str) -> str:
     return table.to_string(index=False)
 
 
+def format_before_after_table(df: pd.DataFrame, mark_date: str, stat_key: str) -> str:
+    """Summarise a stat either side of mark_date: games played, the mean
+    per-game value, and the change across the boundary.
+
+    The boundary date itself counts as AFTER -- a game played on the day
+    of some change is the first game with it, not the last one without.
+
+    Means are of the per-game value, never of the rolling line: rolling
+    values each average several games and so blur across the boundary,
+    which would leak "before" games into the after figure. Games where
+    the stat is undefined (a zero denominator, e.g. whiff% in a game
+    with no swings) are left out of both the count and the mean.
+    """
+    values = compute_game_value(df, stat_key)
+    is_after = df["date"] >= pd.Timestamp(mark_date)
+
+    means = {}
+    rows = []
+    for period, mask in (("before", ~is_after), ("after", is_after)):
+        period_values = values[mask].dropna()
+        means[period] = period_values.mean() if len(period_values) else float("nan")
+        rows.append({
+            "period": period,
+            "games": len(period_values),
+            f"mean_{stat_key}": round(means[period], 3) if len(period_values) else float("nan"),
+            "change": "",
+        })
+
+    change = means["after"] - means["before"]
+    rows[1]["change"] = "" if pd.isna(change) else f"{change:+.3f}"
+    return pd.DataFrame(rows).to_string(index=False)
+
+
+def mark_date_warning(df: pd.DataFrame, mark_date: str) -> str | None:
+    """A one-line warning if mark_date falls outside the games plotted,
+    else None. Deliberately not an error: the chart and the before/after
+    table are still meaningful (one side just has no games), and a
+    typo'd date should not throw away the work of fetching a season."""
+    dates = pd.to_datetime(df["date"])
+    boundary = pd.Timestamp(mark_date)
+    if boundary < dates.min():
+        return (f"Note: --mark-date {mark_date} is before the first game plotted "
+                f"({dates.min():%Y-%m-%d}); every game counts as 'after'.")
+    if boundary > dates.max():
+        return (f"Note: --mark-date {mark_date} is after the last game plotted "
+                f"({dates.max():%Y-%m-%d}); every game counts as 'before'.")
+    return None
+
+
+def _draw_mark_line(ax: Axes | None, x: Any, label: str) -> None:
+    """Dashed vertical marker at x, labelled along the top. ax=None draws
+    on the current pyplot axes (plot_stat works in the pyplot idiom)."""
+    target = ax if ax is not None else plt.gca()
+    target.axvline(x, color="black", linestyle=":", linewidth=1.5, alpha=0.7)
+    target.annotate(label, xy=(x, 1.0), xycoords=("data", "axes fraction"),
+                    xytext=(3, -10), textcoords="offset points",
+                    fontsize=8, color="black", alpha=0.7)
+
+
+def _mark_position_on_index_axis(dates: list[str], mark_date: str) -> float:
+    """Where a date sits on the velo chart's integer game axis: games are
+    categorical columns 0..n-1, so the marker goes in the gap before the
+    first game on or after mark_date (or just off either end)."""
+    for i, date in enumerate(dates):
+        if date >= mark_date:
+            return i - 0.5
+    return len(dates) - 0.5
+
+
 def _finish_plot(save_path: str | None) -> None:
     """Save the current figure if a path was given, otherwise display it.
     Saving must happen before plt.show(), since plt.show() blocks until
@@ -443,8 +512,11 @@ def plot_stat(
     window: int,
     stat_key: str,
     save_path: str | None = None,
+    mark_date: str | None = None,
 ) -> None:
-    """Render the stat plot."""
+    """Render the stat plot. mark_date draws a dashed vertical line at a
+    date of interest (see format_before_after_table for the paired
+    numbers)."""
     config = get_stat_config(stat_key)
     label = config["label"]
 
@@ -457,6 +529,8 @@ def plot_stat(
         df["date"], df["rolling"],
         label=f"Rolling {window}-game {label}", color="crimson", linewidth=2
     )
+    if mark_date:
+        _draw_mark_line(None, pd.Timestamp(mark_date), mark_date)
     plt.title(f"{player_name} — {label} Over Time ({season} Season)")
     plt.ylabel(label)
     plt.xlabel("Date")
@@ -517,6 +591,7 @@ def plot_stat_comparison(
     show_cumulative: bool = False,
     layout: str = "overlay",
     show_diff: bool = False,
+    mark_date: str | None = None,
 ) -> None:
     """Render a two-player comparison plot.
 
@@ -602,6 +677,14 @@ def plot_stat_comparison(
     if diff_ax is not None:
         _draw_diff_panel(diff_ax, df1, name1, df2, name2, color1, color2, label)
 
+    if mark_date:
+        # Every panel shares the date axis, so mark them all.
+        marked = {id(ax) for ax, *_ in panels}
+        for ax, *_ in panels:
+            _draw_mark_line(ax, pd.Timestamp(mark_date), mark_date)
+        if diff_ax is not None and id(diff_ax) not in marked:
+            _draw_mark_line(diff_ax, pd.Timestamp(mark_date), mark_date)
+
     plt.tight_layout()
     _finish_plot(save_path)
 
@@ -611,7 +694,7 @@ PITCH_BOX_STYLES = ("game", "type")
 
 def plot_pitch_velocities(
     df: pd.DataFrame, player_name: str, season: int, save_path: str | None = None,
-    box: str | None = None,
+    box: str | None = None, mark_date: str | None = None,
 ) -> None:
     """Render every pitch as a dot, one column of dots per game (jittered
     horizontally so same-speed pitches don't stack into a single point),
@@ -679,6 +762,9 @@ def plot_pitch_velocities(
     plt.plot(range(len(dates)), game_max, color="black", linewidth=1,
              linestyle="--", marker="_", markersize=14, label="Game max")
 
+    if mark_date:
+        _draw_mark_line(None, _mark_position_on_index_axis(dates, mark_date), mark_date)
+
     plt.xticks(range(len(dates)), dates, rotation=45)
     plt.xlim(-0.5, len(dates) - 0.5)
     plt.xlabel("Game date")
@@ -735,6 +821,7 @@ def plot_pitch_velocity_comparison(
     layout: str = "stacked",
     save_path: str | None = None,
     box: bool = False,
+    mark_date: str | None = None,
 ) -> None:
     """Compare two pitchers' velocity for one pitch type over a season:
     each pitcher's per-game mean (marked line) over a shaded min-max
@@ -779,6 +866,10 @@ def plot_pitch_velocity_comparison(
         axes[-1].set_xlabel("Game date")
         axes[-1].tick_params(axis="x", rotation=45)
         fig.suptitle(suptitle)
+
+    if mark_date:
+        for ax in fig.axes:
+            _draw_mark_line(ax, pd.Timestamp(mark_date), mark_date)
 
     plt.tight_layout()
     _finish_plot(save_path)

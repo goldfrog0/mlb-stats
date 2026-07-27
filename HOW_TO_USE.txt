@@ -264,6 +264,42 @@ OPTIONS
      dates. If no games fall in the range you get a "No games found
      between ..." error rather than an empty chart.
 
+--mark-date YYYY-MM-DD
+     Draw a dashed vertical line at a date of interest — for marking
+     when something changed mid-season (a new pitch, a mechanical
+     tweak, a return from injury) so you can see the before and after
+     on one chart instead of two.
+
+       mlb-stats "Paul Skenes" --stat whiff --mark-date 2026-06-01
+
+     With --table it also prints a before/after summary per player:
+     how many games each side, the mean per-game value of each, and
+     the change between them.
+
+       period  games  mean_whiff  change
+       before     16      25.128
+        after      2      36.778 +11.649
+
+     The marked date itself counts as "after" — a game played on the
+     day of a change is the first game with it, not the last without.
+     The means are of each game's own value, never of the rolling
+     line: rolling values each average several games, so they smear
+     across the boundary and would leak "before" games into the after
+     number. Games where the stat is undefined (say whiff% in a game
+     with no swings) sit out of both the count and the mean.
+
+     Works with any stat and with --velo, single or comparison; in a
+     comparison every panel gets the line and each player gets their
+     own summary. A date outside the games plotted is a note rather
+     than an error — the chart still draws and one side of the table
+     shows no games. Doesn't apply to --standings.
+
+     Combines naturally with the date range above: narrow to a stretch
+     around the change, then mark it.
+
+       mlb-stats "Paul Skenes" --stat whiff --start-date 2026-05-01 \
+           --mark-date 2026-06-01 --table
+
 
 PITCH VELOCITIES (--velo)
 ---------------------------
