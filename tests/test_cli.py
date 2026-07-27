@@ -196,11 +196,10 @@ class TestMain:
         assert "Opponent B" in printed
         assert "Opponent A" not in printed
 
-    def test_date_range_without_velo_is_a_usage_error(self, monkeypatch) -> None:
-        monkeypatch.setattr("sys.argv", ["mlb-stats", "Someone", "--start-date", "2026-06-01"])
-        with pytest.raises(SystemExit) as excinfo:
-            cli.main()
-        assert excinfo.value.code == 2
+    # --start-date/--end-date used to be rejected outside --velo. They now
+    # apply to every stat view; see tests/test_date_ranges.py for the
+    # replacement coverage (including the one case still rejected,
+    # --standings).
 
     def test_velo_comparison_saves_chart_and_prints_both_tables(
         self, monkeypatch, tmp_path, velo_game_splits, game_pitches_by_pk, capsys,

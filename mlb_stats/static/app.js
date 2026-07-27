@@ -312,8 +312,14 @@ function renderStandingsTable(divisionName, teams) {
   tableContainer.innerHTML = html;
 }
 
-async function plotSingle(player, stat, season, window, showCumulative) {
-  const url = `/api/player?name=${encodeURIComponent(player)}&stat=${stat}&season=${season}&window=${window}`;
+// Optional &start=/&end= fragment, shared by the stat endpoints.
+function dateRangeQuery(start, end) {
+  return (start ? `&start=${start}` : "") + (end ? `&end=${end}` : "");
+}
+
+async function plotSingle(player, stat, season, window, showCumulative, start, end) {
+  const url = `/api/player?name=${encodeURIComponent(player)}&stat=${stat}&season=${season}&window=${window}`
+            + dateRangeQuery(start, end);
   const resp = await fetch(url);
   const payload = await resp.json();
   if (!resp.ok) throw new Error(payload.detail || "Request failed");
@@ -330,8 +336,9 @@ async function plotSingle(player, stat, season, window, showCumulative) {
   renderTable([{ title: payload.name, records: payload.data }]);
 }
 
-async function plotCompare(player1, player2, stat, season, window, showCumulative, layoutMode, showDiff) {
-  const url = `/api/compare?player1=${encodeURIComponent(player1)}&player2=${encodeURIComponent(player2)}&stat=${stat}&season=${season}&window=${window}`;
+async function plotCompare(player1, player2, stat, season, window, showCumulative, layoutMode, showDiff, start, end) {
+  const url = `/api/compare?player1=${encodeURIComponent(player1)}&player2=${encodeURIComponent(player2)}&stat=${stat}&season=${season}&window=${window}`
+            + dateRangeQuery(start, end);
   const resp = await fetch(url);
   const payload = await resp.json();
   if (!resp.ok) throw new Error(payload.detail || "Request failed");
@@ -688,11 +695,14 @@ document.getElementById("controls").addEventListener("submit", async (event) => 
       const showCumulative = document.getElementById("showCumulative").checked;
       const layoutMode = document.getElementById("layout").value;
       const showDiff = document.getElementById("showDiff").checked;
+      const statStart = document.getElementById("statStart").value;
+      const statEnd = document.getElementById("statEnd").value;
 
       if (player2) {
-        await plotCompare(player1, player2, stat, season, window, showCumulative, layoutMode, showDiff);
+        await plotCompare(player1, player2, stat, season, window, showCumulative,
+                          layoutMode, showDiff, statStart, statEnd);
       } else {
-        await plotSingle(player1, stat, season, window, showCumulative);
+        await plotSingle(player1, stat, season, window, showCumulative, statStart, statEnd);
       }
     }
   } catch (err) {
