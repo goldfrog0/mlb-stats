@@ -42,6 +42,7 @@ mlb-stats "Paul Skenes" "Tarik Skubal" --velo   # compare fastball velo over tim
 mlb-stats "Paul Skenes" "Tarik Skubal" --velo --box game   # ...with per-game boxes
 mlb-stats "Shohei Ohtani" --stat bwar   # approximate per-game WAR
 mlb-stats "Paul Skenes" --stat whiff --table   # plate discipline (whiff/csw/chase)
+mlb-stats "Paul Skenes" --stat hard_hit   # contact quality (exit velo, hard-hit%)
 mlb-stats "Paul Skenes" --stat era --start-date 2026-06-01   # any stat, any date range
 mlb-stats "Paul Skenes" --stat whiff --mark-date 2026-06-01 --table   # before/after a change
 ```
@@ -139,7 +140,7 @@ What lives where:
 | `tests/test_velo.py` | Pitch velocities: flattening a game's play-by-play feed into pitches (velocity, spin, break, extension, zone, and outcome classification for every live-observed event variant), date-range filtering, the per-pitch DataFrame (dropping other pitchers' and untracked pitches), box-and-whisker overlays (per-game / per-pitch-type), and the two-pitcher comparison (pitch-type filtering, per-game aggregates incl. quartiles, band and box variants render in each layout) |
 | `tests/test_mark_date.py` | The `--mark-date` marker and before/after summary: boundary date counting as "after", means from per-game (not rolling) values, undefined games excluded, out-of-range warning instead of an error, and marker placement on the velo chart's categorical axis |
 | `tests/test_date_ranges.py` | Date-range narrowing across every stat view: the team-schedule filter (officialDate) alongside the game-log one, inclusive bounds, empty range → exit 1 / 404, auto-filename suffixes, and the standings usage error |
-| `tests/test_pitch_metrics.py` | Plate-discipline rates (whiff/csw/chase): per-game counts tallied from the play-by-play feed, cumulative vs per-game values, rolling summing counts rather than averaging rates, unknown-zone exclusion, zero-denominator → NaN, and CLI/web end to end |
+| `tests/test_pitch_metrics.py` | Pitch-level rates (whiff/csw/chase, exit velo, hard-hit%): per-game counts tallied from the play-by-play feed, cumulative vs per-game values, rolling summing counts rather than averaging rates, unknown-zone and untracked-batted-ball exclusion, the inclusive 95 mph hard-hit boundary, zero-denominator → NaN, and CLI/web end to end |
 | `tests/test_war_approx.py` | Approximate WAR: league wOBA/FIP baselines aggregated from team totals, hand-computed per-game batting/pitching WAR, positional adjustments, rolling-sum semantics |
 | `tests/test_api_groups.py` | The group=batting→hitting API translation regression (a two-way player's batting stats silently coming from their pitching log) |
 | `tests/test_cache.py` | The TTL cache: expiry, eviction, errors never cached, and that the api layer really does hit the network only once per unique lookup |

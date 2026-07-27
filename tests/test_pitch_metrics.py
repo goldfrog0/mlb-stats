@@ -113,6 +113,60 @@ class TestPerGameAndRollingValues:
         assert pd.isna(df["cumulative"].iloc[0])
 
 
+class TestContactQuality:
+    """exit_velo (a mean, expressed as a rate) and hard_hit% (a rate),
+    both from the batted balls the tracking system measured."""
+
+    @pytest.fixture
+    def batted_games(self, velo_game_splits, batted_ball_pitches):
+        return [(velo_game_splits[0], batted_ball_pitches)]
+
+    def test_counts_only_tracked_batted_balls(self, batted_games) -> None:
+        df = build_pitch_metric_dataframe(batted_games, PITCHER_ID, "exit_velo")
+        # 5 balls in play, but one has no tracked exit velocity: it must
+        # be excluded rather than counted as a zero (which would drag the
+        # mean down hard).
+        assert df.iloc[0]["balls_in_play"] == 4
+        assert df.iloc[0]["exit_velo_sum"] == pytest.approx(369.9)
+
+    def test_mean_exit_velo(self, batted_games) -> None:
+        df = build_pitch_metric_dataframe(batted_games, PITCHER_ID, "exit_velo")
+        # 369.9 / 4 = 92.475
+        assert compute_game_value(df, "exit_velo").iloc[0] == pytest.approx(92.475)
+
+    def test_hard_hit_threshold_is_inclusive(self, batted_games) -> None:
+        df = build_pitch_metric_dataframe(batted_games, PITCHER_ID, "hard_hit")
+        # 100.0 and exactly 95.0 count; 94.9 and 80.0 don't.
+        assert df.iloc[0]["hard_hits"] == 2
+        assert compute_game_value(df, "hard_hit").iloc[0] == pytest.approx(50.0)
+
+    def test_no_balls_in_play_is_nan_not_a_crash(self, games) -> None:
+        # The standard fixture's game 111 has no balls in play at all.
+        df = build_pitch_metric_dataframe(games, PITCHER_ID, "exit_velo")
+        assert df.iloc[0]["balls_in_play"] == 0
+        assert pd.isna(compute_game_value(df, "exit_velo").iloc[0])
+        assert pd.isna(compute_game_value(df, "hard_hit").iloc[0])
+
+    def test_second_game_has_the_one_batted_ball(self, games) -> None:
+        df = build_pitch_metric_dataframe(games, PITCHER_ID, "exit_velo")
+        assert df.iloc[1]["balls_in_play"] == 1
+        assert compute_game_value(df, "exit_velo").iloc[1] == pytest.approx(96.0)
+        # 96.0 clears the 95 mph line.
+        assert build_pitch_metric_dataframe(games, PITCHER_ID, "hard_hit").iloc[1]["hard_hits"] == 1
+
+    def test_rolling_sums_before_dividing(self, velo_game_splits, batted_ball_pitches,
+                                          game_pitches_by_pk) -> None:
+        # Game A: 4 tracked balls summing 369.9. Game B: one at 96.0.
+        # Correct rolling mean = (369.9 + 96.0) / 5 = 93.18, NOT the mean
+        # of the two games' means ((92.475 + 96.0) / 2 = 94.2375).
+        pair = [(velo_game_splits[0], batted_ball_pitches),
+                (velo_game_splits[1], game_pitches_by_pk[222])]
+        df = add_rolling_stat(
+            build_pitch_metric_dataframe(pair, PITCHER_ID, "exit_velo"), "exit_velo", window=2)
+        assert df["rolling"].iloc[1] == pytest.approx(93.18)
+        assert df["rolling"].iloc[1] != pytest.approx(94.2375)
+
+
 class TestEndToEnd:
     @pytest.fixture
     def fake_api(self, monkeypatch, velo_game_splits, game_pitches_by_pk):
@@ -121,7 +175,7 @@ class TestEndToEnd:
             monkeypatch.setattr(module, "get_game_log", lambda pid, season, group: velo_game_splits)
             monkeypatch.setattr(module, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
 
-    @pytest.mark.parametrize("stat_key", ["whiff", "csw", "chase"])
+    @pytest.mark.parametrize("stat_key", ["whiff", "csw", "chase", "exit_velo", "hard_hit"])
     def test_cli_saves_chart_and_prints_table(
         self, fake_api, monkeypatch, tmp_path, capsys, stat_key,
     ) -> None:
@@ -148,3 +202,5 @@ class TestEndToEnd:
         assert stats["whiff"] == {"label": "Whiff%", "group": "pitching"}
         assert stats["csw"] == {"label": "CSW%", "group": "pitching"}
         assert stats["chase"] == {"label": "Chase%", "group": "pitching"}
+        assert stats["exit_velo"] == {"label": "Opp Exit Velo (mph)", "group": "pitching"}
+        assert stats["hard_hit"] == {"label": "Hard-Hit%", "group": "pitching"}

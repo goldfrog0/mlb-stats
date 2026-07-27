@@ -225,6 +225,11 @@ def build_pitch_dataframe(
 # outside (see api.get_game_pitches).
 SWING_RESULTS = frozenset({"swinging_strike", "foul", "in_play"})
 OUT_OF_ZONE_MIN = 11
+# The standard "hard-hit" threshold. Deliberately not the feed's own
+# `hardness` label, which is a coarse soft/medium/hard classification
+# that disagrees badly with it (it called 9 balls hard where 40 cleared
+# 95 mph); an explicit exit-velocity cutoff is reproducible.
+HARD_HIT_MPH = 95.0
 
 
 def build_pitch_metric_dataframe(
@@ -239,6 +244,11 @@ def build_pitch_metric_dataframe(
         called_strikes    taken for a strike
         chases            swings at pitches outside the zone
         out_zone_pitches  pitches outside the zone (chase denominator)
+        balls_in_play     batted balls with a tracked exit velocity
+        exit_velo_sum     those exit velocities summed (mean = sum/count,
+                          which makes an average expressible as a rate,
+                          so it needs no special case)
+        hard_hits         batted balls at or above HARD_HIT_MPH
 
     Same shape as every other build_* function (date, opponent,
     cumulative, plus the raw fields the stat config sums), so rolling
@@ -257,6 +267,11 @@ def build_pitch_metric_dataframe(
             continue
         out_of_zone = [p for p in mine
                        if p["zone"] is not None and p["zone"] >= OUT_OF_ZONE_MIN]
+        # Batted balls the tracking system measured. A ball in play whose
+        # exit velocity went untracked is left out of both the count and
+        # the sum, so the mean is always over exactly what it claims.
+        batted = [p["hit_speed"] for p in mine
+                  if p["result"] == "in_play" and p.get("hit_speed") is not None]
         rows.append({
             "date": split["date"],
             "opponent": split["opponent"]["name"],
@@ -266,6 +281,9 @@ def build_pitch_metric_dataframe(
             "called_strikes": sum(1 for p in mine if p["result"] == "called_strike"),
             "chases": sum(1 for p in out_of_zone if p["result"] in SWING_RESULTS),
             "out_zone_pitches": len(out_of_zone),
+            "balls_in_play": len(batted),
+            "exit_velo_sum": sum(batted),
+            "hard_hits": sum(1 for speed in batted if speed >= HARD_HIT_MPH),
         })
 
     if not rows:

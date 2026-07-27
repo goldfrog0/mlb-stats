@@ -134,10 +134,13 @@ def get_game_pitches(game_pk: int) -> list[dict[str, Any]]:
         extension   release distance off the mound, feet
         zone        1-9 inside the strike zone, 11-14 outside
         result      see _classify_pitch_result
+        hit_speed   exit velocity off the bat, mph
+        hit_angle   launch angle, degrees
 
     Every tracked value is None on the occasional pitch the tracking
     system missed, so consumers must tolerate None throughout (`result`
-    is always a string).
+    is always a string). hit_speed/hit_angle are additionally None on
+    every pitch that wasn't put in play, which is most of them.
 
     The raw feed is a multi-megabyte document per game; only these
     fields are kept so the cache stays small across many games."""
@@ -154,6 +157,7 @@ def get_game_pitches(game_pk: int) -> list[dict[str, Any]]:
             details = event.get("details", {})
             pitch_data = event.get("pitchData", {})
             breaks = pitch_data.get("breaks", {})
+            hit_data = event.get("hitData") or {}
             pitches.append({
                 "pitcher_id": pitcher_id,
                 "pitch_type": details.get("type", {}).get("description", "Unknown"),
@@ -165,6 +169,8 @@ def get_game_pitches(game_pk: int) -> list[dict[str, Any]]:
                 "extension": pitch_data.get("extension"),
                 "zone": pitch_data.get("zone"),
                 "result": _classify_pitch_result(details),
+                "hit_speed": hit_data.get("launchSpeed"),
+                "hit_angle": hit_data.get("launchAngle"),
             })
 
     return pitches

@@ -39,6 +39,7 @@ class FakeResponse:
 def _pitch_event(
     pitch_type="Four-Seam Fastball", velo=97.1, *, spin=2300.0, break_h=8.0,
     break_v=-11.0, break_v_ind=17.0, extension=6.9, zone=1, details=None,
+    hit_data=None,
 ):
     """A feed pitch event in the shape the live API returns (verified
     against /api/v1.1/game/{pk}/feed/live). details defaults to a called
@@ -56,6 +57,7 @@ def _pitch_event(
             "breaks": {"spinRate": spin, "breakHorizontal": break_h,
                        "breakVertical": break_v, "breakVerticalInduced": break_v_ind},
         },
+        **({"hitData": hit_data} if hit_data else {}),
     }
 
 
@@ -75,8 +77,10 @@ FEED_PAYLOAD = {
         {
             "matchup": {"pitcher": {"id": 999}},
             "playEvents": [
-                _pitch_event("Slider", 86.0, details={
-                    "description": "Ball", "isStrike": False, "isBall": True}),
+                _pitch_event("Slider", 86.0,
+                             details={"description": "In play, out(s)",
+                                      "isStrike": False, "isInPlay": True},
+                             hit_data={"launchSpeed": 102.4, "launchAngle": 18.0}),
             ],
         },
     ]}},
@@ -97,16 +101,21 @@ class TestGetGamePitches:
     def test_flattens_every_pitch_from_every_pitcher(self) -> None:
         pitches = api.get_game_pitches(123)
         assert pitches == [
+            # Not put in play, so no hit data.
             {"pitcher_id": PITCHER_ID, "pitch_type": "Four-Seam Fastball", "velo": 97.1,
              "spin_rate": 2300.0, "break_h": 8.0, "break_v": -11.0, "break_v_ind": 17.0,
-             "extension": 6.9, "zone": 1, "result": "called_strike"},
+             "extension": 6.9, "zone": 1, "result": "called_strike",
+             "hit_speed": None, "hit_angle": None},
             # Untracked pitch: every measured field None, result still a string.
             {"pitcher_id": PITCHER_ID, "pitch_type": "Unknown", "velo": None,
              "spin_rate": None, "break_h": None, "break_v": None, "break_v_ind": None,
-             "extension": None, "zone": None, "result": "other"},
+             "extension": None, "zone": None, "result": "other",
+             "hit_speed": None, "hit_angle": None},
+            # A batted ball carries exit velocity and launch angle.
             {"pitcher_id": 999, "pitch_type": "Slider", "velo": 86.0,
              "spin_rate": 2300.0, "break_h": 8.0, "break_v": -11.0, "break_v_ind": 17.0,
-             "extension": 6.9, "zone": 1, "result": "ball"},
+             "extension": 6.9, "zone": 1, "result": "in_play",
+             "hit_speed": 102.4, "hit_angle": 18.0},
         ]
 
     def test_non_pitch_events_are_skipped(self) -> None:
