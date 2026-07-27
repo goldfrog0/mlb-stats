@@ -202,6 +202,72 @@ def build_pitch_dataframe(
     return pd.DataFrame(rows).sort_values("date", kind="stable").reset_index(drop=True)
 
 
+# A "swing" is any offering the batter committed to: he missed it, fouled
+# it, or put it in play. Zones 1-9 are inside the strike zone, 11-14
+# outside (see api.get_game_pitches).
+SWING_RESULTS = frozenset({"swinging_strike", "foul", "in_play"})
+OUT_OF_ZONE_MIN = 11
+
+
+def build_pitch_metric_dataframe(
+    games: list[tuple[dict[str, Any], list[dict[str, Any]]]], pitcher_id: int, stat_key: str,
+) -> pd.DataFrame:
+    """Flatten (game-log split, that game's pitches) pairs into one row
+    per GAME of raw counting stats for the plate-discipline rates:
+
+        pitches           every pitch thrown
+        swings            batter committed (miss + foul + in play)
+        whiffs            swings and misses
+        called_strikes    taken for a strike
+        chases            swings at pitches outside the zone
+        out_zone_pitches  pitches outside the zone (chase denominator)
+
+    Same shape as every other build_* function (date, opponent,
+    cumulative, plus the raw fields the stat config sums), so rolling
+    windows, tables, comparisons and the plots all work unchanged.
+
+    Counts, not rates: the rate machinery sums these over a window and
+    divides once, which is the only correct way to roll up a rate.
+    Pitches the tracking system missed still count toward `pitches`, but
+    an unknown zone excludes a pitch from the chase denominator rather
+    than silently counting it as in-zone.
+    """
+    rows = []
+    for split, pitches in games:
+        mine = [p for p in pitches if p["pitcher_id"] == pitcher_id]
+        if not mine:
+            continue
+        out_of_zone = [p for p in mine
+                       if p["zone"] is not None and p["zone"] >= OUT_OF_ZONE_MIN]
+        rows.append({
+            "date": split["date"],
+            "opponent": split["opponent"]["name"],
+            "pitches": len(mine),
+            "swings": sum(1 for p in mine if p["result"] in SWING_RESULTS),
+            "whiffs": sum(1 for p in mine if p["result"] == "swinging_strike"),
+            "called_strikes": sum(1 for p in mine if p["result"] == "called_strike"),
+            "chases": sum(1 for p in out_of_zone if p["result"] in SWING_RESULTS),
+            "out_zone_pitches": len(out_of_zone),
+        })
+
+    if not rows:
+        raise ValueError(f"No pitch data found for player ID {pitcher_id}")
+
+    df = pd.DataFrame(rows)
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date").reset_index(drop=True)
+
+    # Season-to-date value, computed from the config's own fields the same
+    # way build_stat_dataframe does for stats the API has no cumulative
+    # field for (FIP, win_pct). A zero denominator early in a season
+    # yields NaN, which plots as a gap rather than raising.
+    config = get_stat_config(stat_key)
+    numerator = _weighted_numerator(df, config["numerator_fields"])
+    denominator = _denominator(df, config["denominator_fields"])
+    df["cumulative"] = (numerator.cumsum() / denominator.cumsum()) * config["multiplier"]
+    return df
+
+
 def format_pitch_table(df: pd.DataFrame) -> str:
     """Render a per-game summary of the pitch velocities behind the
     chart (one row per game, not per pitch -- a full season is thousands

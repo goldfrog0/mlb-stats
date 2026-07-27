@@ -28,6 +28,7 @@ from mlb_stats.api import (
 from mlb_stats.plots import (
     DEFAULT_PITCH_TYPE,
     build_pitch_dataframe,
+    build_pitch_metric_dataframe,
     build_standings_dataframe,
     build_stat_dataframe,
     build_team_win_dataframe,
@@ -77,6 +78,13 @@ def _load_stat_dataframe(name: str, season: int, stat_key: str, window: int) -> 
         team_id, full_name = find_team(name)
         games = get_team_schedule(team_id, season)
         df = build_team_win_dataframe(games, team_id)
+    elif config.get("computation") == "pitch_events":
+        player_id, full_name = find_player(name)
+        splits = get_game_log(player_id, season, "pitching")
+        # Distinct name from the team branch's `games`, which is a plain
+        # schedule list rather than (split, pitches) pairs.
+        pitch_games = [(s, get_game_pitches(s["game"]["gamePk"])) for s in splits]
+        df = build_pitch_metric_dataframe(pitch_games, player_id, stat_key)
     elif config.get("computation") == "war_approx":
         player_id, full_name = find_player(name)
         splits = get_game_log(player_id, season, config["group"])

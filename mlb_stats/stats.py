@@ -35,10 +35,16 @@ class StatConfig(TypedDict):
     multiplier: NotRequired[float]
     constant: NotRequired[float]
     composite_of: NotRequired[list[str]]
-    # Escape hatch for stats that aren't a numerator/denominator rate at
-    # all. "war_approx" entries are built by war.build_war_approx_dataframe
-    # (which needs league baselines and a positional adjustment the
-    # rate machinery has no concept of) and roll up as sums, not rates.
+    # Escape hatch naming where a stat's per-game rows come from
+    # somewhere other than the plain game log:
+    #   "war_approx"   -> war.build_war_approx_dataframe (needs league
+    #                     baselines and a positional adjustment the rate
+    #                     machinery has no concept of; rolls up as sums,
+    #                     not rates)
+    #   "pitch_events" -> plots.build_pitch_metric_dataframe (counts
+    #                     derived from each game's play-by-play feed
+    #                     rather than its box score; an ordinary rate
+    #                     once those counts exist)
     computation: NotRequired[str]
 
 
@@ -90,6 +96,41 @@ STAT_CONFIGS: dict[str, StatConfig] = {
         # this app doesn't make, so this is a commonly-cited fixed
         # approximation rather than the exact value for any given season.
         "constant": 3.10,
+    },
+    # Plate-discipline rates. These live in the "pitching" group so they
+    # sit with the other pitching stats everywhere they're listed, but
+    # their per-game counts come from the play-by-play feed rather than
+    # the box score -- hence the computation marker. Percentages, so
+    # multiplier 100.
+    "whiff": {
+        "label": "Whiff%",
+        "group": "pitching",
+        "cumulative_field": None,
+        "computation": "pitch_events",
+        "numerator_fields": {"whiffs": 1},
+        "denominator_fields": ["swings"],
+        "multiplier": 100,
+    },
+    "csw": {
+        # Called Strikes + Whiffs over all pitches -- a single number for
+        # "how often did this pitch beat the hitter", and steadier
+        # game to game than whiff% since every pitch is in the denominator.
+        "label": "CSW%",
+        "group": "pitching",
+        "cumulative_field": None,
+        "computation": "pitch_events",
+        "numerator_fields": {"called_strikes": 1, "whiffs": 1},
+        "denominator_fields": ["pitches"],
+        "multiplier": 100,
+    },
+    "chase": {
+        "label": "Chase%",
+        "group": "pitching",
+        "cumulative_field": None,
+        "computation": "pitch_events",
+        "numerator_fields": {"chases": 1},
+        "denominator_fields": ["out_zone_pitches"],
+        "multiplier": 100,
     },
     "avg": {
         "label": "AVG",

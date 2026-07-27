@@ -41,6 +41,7 @@ mlb-stats "Paul Skenes" --velo --box type        # box-and-whisker per pitch typ
 mlb-stats "Paul Skenes" "Tarik Skubal" --velo   # compare fastball velo over time
 mlb-stats "Paul Skenes" "Tarik Skubal" --velo --box game   # ...with per-game boxes
 mlb-stats "Shohei Ohtani" --stat bwar   # approximate per-game WAR
+mlb-stats "Paul Skenes" --stat whiff --table   # plate discipline (whiff/csw/chase)
 ```
 
 See [HOW_TO_USE.txt](HOW_TO_USE.txt) for the full list of stats,
@@ -134,6 +135,7 @@ What lives where:
 | `tests/test_teams.py` | Team lookup (partial/city/abbreviation matching), schedule fetching, and flattening a schedule into win/loss + cumulative win% -- including the doubleheader (duplicate-date) regression |
 | `tests/test_standings.py` | Division lookup (AL/NL alias expansion, ambiguous matches), fetching a division's standings, and shaping them into a display-ready DataFrame |
 | `tests/test_velo.py` | Pitch velocities: flattening a game's play-by-play feed into pitches (velocity, spin, break, extension, zone, and outcome classification for every live-observed event variant), date-range filtering, the per-pitch DataFrame (dropping other pitchers' and untracked pitches), box-and-whisker overlays (per-game / per-pitch-type), and the two-pitcher comparison (pitch-type filtering, per-game aggregates incl. quartiles, band and box variants render in each layout) |
+| `tests/test_pitch_metrics.py` | Plate-discipline rates (whiff/csw/chase): per-game counts tallied from the play-by-play feed, cumulative vs per-game values, rolling summing counts rather than averaging rates, unknown-zone exclusion, zero-denominator → NaN, and CLI/web end to end |
 | `tests/test_war_approx.py` | Approximate WAR: league wOBA/FIP baselines aggregated from team totals, hand-computed per-game batting/pitching WAR, positional adjustments, rolling-sum semantics |
 | `tests/test_api_groups.py` | The group=batting→hitting API translation regression (a two-way player's batting stats silently coming from their pitching log) |
 | `tests/test_cache.py` | The TTL cache: expiry, eviction, errors never cached, and that the api layer really does hit the network only once per unique lookup |
