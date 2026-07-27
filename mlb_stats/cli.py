@@ -26,6 +26,7 @@ from mlb_stats.plots import (
     build_standings_dataframe,
     build_team_win_dataframe,
     add_rolling_stat,
+    filter_games_by_date,
     filter_pitch_type,
     filter_splits_by_date,
     format_pitch_comparison_table,
@@ -47,25 +48,35 @@ CURRENT_YEAR = datetime.date.today().year
 AUTO_SAVE = "__auto__"  # sentinel for --save passed with no filename
 
 
-def _load_stat_dataframe(name: str, season: int, stat_key: str, window: int) -> tuple[pd.DataFrame, str]:
+def _load_stat_dataframe(
+    name: str, season: int, stat_key: str, window: int,
+    start_date: str | None = None, end_date: str | None = None,
+) -> tuple[pd.DataFrame, str]:
     """Look up a player or team, pull their game log/schedule for
     stat_key, and return the rolling-stat DataFrame alongside their
-    resolved full name."""
+    resolved full name. start_date/end_date narrow the games considered
+    (inclusive); the rolling window then runs over what's left, so a
+    narrowed range starts its rolling line afresh rather than carrying
+    values in from before the range."""
     config = get_stat_config(stat_key)
     if config["group"] == "team":
         team_id, full_name = find_team(name)
-        games = get_team_schedule(team_id, season)
+        games = filter_games_by_date(get_team_schedule(team_id, season), start_date, end_date)
         df = build_team_win_dataframe(games, team_id)
     elif config.get("computation") == "pitch_events":
         player_id, full_name = find_player(name)
-        splits = get_game_log(player_id, season, "pitching")
+        splits = filter_splits_by_date(
+            get_game_log(player_id, season, "pitching"), start_date, end_date)
         # Distinct name from the team branch's `games`, which is a plain
         # schedule list rather than (split, pitches) pairs.
         pitch_games = [(s, get_game_pitches(s["game"]["gamePk"])) for s in splits]
         df = build_pitch_metric_dataframe(pitch_games, player_id, stat_key)
     elif config.get("computation") == "war_approx":
         player_id, full_name = find_player(name)
-        splits = get_game_log(player_id, season, config["group"])
+        splits = filter_splits_by_date(
+            get_game_log(player_id, season, config["group"]), start_date, end_date)
+        # League baselines stay full-season on purpose: they're the
+        # league's context for the whole year, not of the chosen window.
         team_totals = get_league_team_stats(season, config["group"])
         if config["group"] == "batting":
             baseline = league_woba(team_totals)
@@ -76,7 +87,8 @@ def _load_stat_dataframe(name: str, season: int, stat_key: str, window: int) -> 
         df = build_war_approx_dataframe(splits, config["group"], baseline, pos_adj)
     else:
         player_id, full_name = find_player(name)
-        splits = get_game_log(player_id, season, config["group"])
+        splits = filter_splits_by_date(
+            get_game_log(player_id, season, config["group"]), start_date, end_date)
         df = build_stat_dataframe(splits, stat_key)
     df = add_rolling_stat(df, stat_key, window)
     return df, full_name
@@ -119,10 +131,25 @@ def _today_str() -> str:
     return datetime.date.today().isoformat()
 
 
-def _auto_filename_single(player: str, stat: str, season: int, window: int) -> str:
+def _date_range_suffix(start_date: str | None, end_date: str | None) -> str:
+    """Filename fragment for a narrowed date range, so two runs of the
+    same stat over different windows don't overwrite each other."""
+    suffix = ""
+    if start_date:
+        suffix += f"_from{start_date}"
+    if end_date:
+        suffix += f"_to{end_date}"
+    return suffix
+
+
+def _auto_filename_single(
+    player: str, stat: str, season: int, window: int,
+    start_date: str | None = None, end_date: str | None = None,
+) -> str:
     name = f"{_slugify(player)}_{stat}_{season}"
     if window != DEFAULT_WINDOW:
         name += f"_w{window}"
+    name += _date_range_suffix(start_date, end_date)
     name += f"_{_today_str()}"
     return f"{name}.png"
 
@@ -158,6 +185,7 @@ def _auto_filename_velo_compare(
 def _auto_filename_compare(
     player1: str, player2: str, stat: str, season: int, window: int,
     layout: str, show_cumulative: bool, show_diff: bool,
+    start_date: str | None = None, end_date: str | None = None,
 ) -> str:
     name = f"{_slugify(player1)}_vs_{_slugify(player2)}_{stat}_{season}"
     if window != DEFAULT_WINDOW:
@@ -168,6 +196,7 @@ def _auto_filename_compare(
         name += "_cumulative"
     if show_diff:
         name += "_diff"
+    name += _date_range_suffix(start_date, end_date)
     name += f"_{_today_str()}"
     return f"{name}.png"
 
@@ -207,9 +236,11 @@ def main() -> None:
                              "both over dimmed dots. Comparison: 'game' draws a box per game (of "
                              "the compared pitch type) in place of the min-max band")
     parser.add_argument("--start-date", type=str, default=None, metavar="YYYY-MM-DD",
-                        help="--velo only: skip games before this date (inclusive)")
+                        help="Skip games before this date (inclusive). Applies to any stat "
+                             "or --velo view. For bwar/pwar the league baselines stay "
+                             "full-season; only the player's games are narrowed")
     parser.add_argument("--end-date", type=str, default=None, metavar="YYYY-MM-DD",
-                        help="--velo only: skip games after this date (inclusive)")
+                        help="Skip games after this date (inclusive)")
     parser.add_argument("--season", type=int, default=CURRENT_YEAR, help=f"Season year (default: {CURRENT_YEAR})")
     parser.add_argument("--window", type=int, default=DEFAULT_WINDOW,
                         help=f"Rolling average window (default: {DEFAULT_WINDOW})")
@@ -235,8 +266,9 @@ def main() -> None:
 
     if not args.standings and not args.player:
         parser.error("player is required unless --standings is given")
-    if (args.start_date or args.end_date) and not args.velo:
-        parser.error("--start-date/--end-date only apply to --velo")
+    if (args.start_date or args.end_date) and args.standings:
+        parser.error("--start-date/--end-date don't apply to --standings "
+                     "(standings are a single current snapshot)")
     if args.pitch_type and not args.velo:
         parser.error("--pitch-type only applies to --velo")
     if args.box and not args.velo:
@@ -304,8 +336,10 @@ def main() -> None:
 
             plot_pitch_velocities(df, full_name, args.season, save_path=save_path, box=args.box)
         elif args.player2:
-            df1, name1 = _load_stat_dataframe(args.player, args.season, args.stat, args.window)
-            df2, name2 = _load_stat_dataframe(args.player2, args.season, args.stat, args.window)
+            df1, name1 = _load_stat_dataframe(args.player, args.season, args.stat, args.window,
+                                              args.start_date, args.end_date)
+            df2, name2 = _load_stat_dataframe(args.player2, args.season, args.stat, args.window,
+                                              args.start_date, args.end_date)
 
             if args.table:
                 for name, df in [(name1, df1), (name2, df2)]:
@@ -318,13 +352,15 @@ def main() -> None:
                 save_path = _auto_filename_compare(
                     name1, name2, args.stat, args.season, args.window,
                     args.layout, args.show_cumulative, args.diff,
+                    args.start_date, args.end_date,
                 )
 
             plot_stat_comparison(df1, name1, df2, name2, args.season, args.window, args.stat,
                                   save_path=save_path, show_cumulative=args.show_cumulative,
                                   layout=args.layout, show_diff=args.diff)
         else:
-            df, full_name = _load_stat_dataframe(args.player, args.season, args.stat, args.window)
+            df, full_name = _load_stat_dataframe(args.player, args.season, args.stat, args.window,
+                                                 args.start_date, args.end_date)
 
             if args.table:
                 print(f"\n{full_name}")
@@ -333,7 +369,8 @@ def main() -> None:
 
             save_path = args.save
             if save_path == AUTO_SAVE:
-                save_path = _auto_filename_single(full_name, args.stat, args.season, args.window)
+                save_path = _auto_filename_single(full_name, args.stat, args.season, args.window,
+                                                  args.start_date, args.end_date)
 
             plot_stat(df, full_name, args.season, args.window, args.stat, save_path=save_path)
 

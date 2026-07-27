@@ -241,6 +241,29 @@ OPTIONS
      window show NaN in the rolling column — this matches the small
      gap you'll see at the start of the rolling line on the chart.
 
+--start-date YYYY-MM-DD / --end-date YYYY-MM-DD
+     Narrow the plot to games in a date range (inclusive, either side
+     optional). Works with any --stat and with --velo; the only mode
+     it doesn't apply to is --standings, which is a single current
+     snapshot rather than a series.
+
+       mlb-stats "Paul Skenes" --stat era --start-date 2026-06-01
+       mlb-stats "Paul Skenes" --stat whiff --start-date 2026-06-01 --end-date 2026-06-30
+
+     Everything is recomputed over just the games in the range: the
+     season-cumulative line restarts at the beginning of the window,
+     and the rolling average starts fresh rather than carrying values
+     in from before it — so a narrowed range shows that stretch on its
+     own terms. Handy for comparing a player before and after some
+     mid-season change: run it twice, once with --end-date and once
+     with --start-date.
+
+     Two exceptions worth knowing: for bwar/pwar the league baselines
+     stay full-season (they're the league's context for the year, not
+     of your window), and team stats filter on the schedule's own game
+     dates. If no games fall in the range you get a "No games found
+     between ..." error rather than an empty chart.
+
 
 PITCH VELOCITIES (--velo)
 ---------------------------
@@ -388,7 +411,7 @@ TROUBLESHOOTING
      or pick a type both pitchers throw (e.g. "Four-Seam Fastball").
 
 "No games found between ... and ..."
-     --velo: no games in the --start-date/--end-date range. Check the
+     No games in the --start-date/--end-date range. Check the
      dates are YYYY-MM-DD and fall within the season.
 
 "Multiple matches, using: ..."

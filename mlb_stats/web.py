@@ -34,6 +34,7 @@ from mlb_stats.plots import (
     build_team_win_dataframe,
     add_rolling_stat,
     compute_game_value,
+    filter_games_by_date,
     filter_splits_by_date,
     pitch_velocity_by_game,
 )
@@ -72,22 +73,27 @@ def _load_pitch_df(
     return full_name, build_pitch_dataframe(games, player_id)
 
 
-def _load_stat_dataframe(name: str, season: int, stat_key: str, window: int) -> tuple[pd.DataFrame, str]:
+def _load_stat_dataframe(
+    name: str, season: int, stat_key: str, window: int,
+    start: str | None = None, end: str | None = None,
+) -> tuple[pd.DataFrame, str]:
     config = get_stat_config(stat_key)
     if config["group"] == "team":
         team_id, full_name = find_team(name)
-        games = get_team_schedule(team_id, season)
+        games = filter_games_by_date(get_team_schedule(team_id, season), start, end)
         df = build_team_win_dataframe(games, team_id)
     elif config.get("computation") == "pitch_events":
         player_id, full_name = find_player(name)
-        splits = get_game_log(player_id, season, "pitching")
+        splits = filter_splits_by_date(get_game_log(player_id, season, "pitching"), start, end)
         # Distinct name from the team branch's `games`, which is a plain
         # schedule list rather than (split, pitches) pairs.
         pitch_games = [(s, get_game_pitches(s["game"]["gamePk"])) for s in splits]
         df = build_pitch_metric_dataframe(pitch_games, player_id, stat_key)
     elif config.get("computation") == "war_approx":
         player_id, full_name = find_player(name)
-        splits = get_game_log(player_id, season, config["group"])
+        splits = filter_splits_by_date(get_game_log(player_id, season, config["group"]), start, end)
+        # League baselines stay full-season on purpose: they're the
+        # league's context for the year, not of the chosen window.
         team_totals = get_league_team_stats(season, config["group"])
         if config["group"] == "batting":
             baseline = league_woba(team_totals)
@@ -98,7 +104,7 @@ def _load_stat_dataframe(name: str, season: int, stat_key: str, window: int) -> 
         df = build_war_approx_dataframe(splits, config["group"], baseline, pos_adj)
     else:
         player_id, full_name = find_player(name)
-        splits = get_game_log(player_id, season, config["group"])
+        splits = filter_splits_by_date(get_game_log(player_id, season, config["group"]), start, end)
         df = build_stat_dataframe(splits, stat_key)
     df = add_rolling_stat(df, stat_key, window)
     df["game"] = compute_game_value(df, stat_key)
@@ -123,9 +129,13 @@ def list_stats() -> dict[str, dict[str, str]]:
 
 
 @app.get("/api/player")
-def player_stat(name: str, stat: str = "era", season: int | None = None, window: int = 5) -> dict[str, Any]:
+def player_stat(
+    name: str, stat: str = "era", season: int | None = None, window: int = 5,
+    start: str | None = None, end: str | None = None,
+) -> dict[str, Any]:
     try:
-        df, full_name = _load_stat_dataframe(name, season or _current_season(), stat, window)
+        df, full_name = _load_stat_dataframe(
+            name, season or _current_season(), stat, window, start, end)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -139,12 +149,13 @@ def player_stat(name: str, stat: str = "era", season: int | None = None, window:
 
 @app.get("/api/compare")
 def compare_stat(
-    player1: str, player2: str, stat: str = "era", season: int | None = None, window: int = 5
+    player1: str, player2: str, stat: str = "era", season: int | None = None, window: int = 5,
+    start: str | None = None, end: str | None = None,
 ) -> dict[str, Any]:
     try:
         season = season or _current_season()
-        df1, name1 = _load_stat_dataframe(player1, season, stat, window)
-        df2, name2 = _load_stat_dataframe(player2, season, stat, window)
+        df1, name1 = _load_stat_dataframe(player1, season, stat, window, start, end)
+        df2, name2 = _load_stat_dataframe(player2, season, stat, window, start, end)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

@@ -156,21 +156,39 @@ def build_standings_dataframe(team_records: list[dict[str, Any]]) -> pd.DataFram
     return pd.DataFrame(rows).sort_values("rank").reset_index(drop=True)
 
 
+def _in_date_window(value: str, start_date: str | None, end_date: str | None) -> bool:
+    """Inclusive [start, end] test on ISO "YYYY-MM-DD" strings, either
+    side optional. ISO dates compare lexicographically in chronological
+    order, so plain string comparison is correct here."""
+    return ((start_date is None or value >= start_date)
+            and (end_date is None or value <= end_date))
+
+
+def _empty_window_error(start_date: str | None, end_date: str | None) -> ValueError:
+    window = f"{start_date or 'season start'} and {end_date or 'season end'}"
+    return ValueError(f"No games found between {window}")
+
+
 def filter_splits_by_date(
     splits: list[dict[str, Any]], start_date: str | None = None, end_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """Keep only the game-log splits within [start_date, end_date]
-    (inclusive, ISO "YYYY-MM-DD" strings, either side optional). ISO
-    date strings compare lexicographically in chronological order, so
-    plain string comparison is correct here."""
-    kept = [
-        s for s in splits
-        if (start_date is None or s["date"] >= start_date)
-        and (end_date is None or s["date"] <= end_date)
-    ]
+    (inclusive, ISO "YYYY-MM-DD" strings, either side optional)."""
+    kept = [s for s in splits if _in_date_window(s["date"], start_date, end_date)]
     if not kept:
-        window = f"{start_date or 'season start'} and {end_date or 'season end'}"
-        raise ValueError(f"No games found between {window}")
+        raise _empty_window_error(start_date, end_date)
+    return kept
+
+
+def filter_games_by_date(
+    games: list[dict[str, Any]], start_date: str | None = None, end_date: str | None = None,
+) -> list[dict[str, Any]]:
+    """Same window filter for a team's schedule rather than a player's
+    game log. Separate function because schedule entries date themselves
+    with "officialDate" while game-log splits use "date"."""
+    kept = [g for g in games if _in_date_window(g["officialDate"], start_date, end_date)]
+    if not kept:
+        raise _empty_window_error(start_date, end_date)
     return kept
 
 
