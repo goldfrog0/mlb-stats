@@ -59,6 +59,10 @@ uvicorn mlb_stats.web:app --reload
 Then open http://127.0.0.1:8000. `--reload` picks up source changes
 automatically, which is what you want while developing.
 
+The sidebar has four tabs: **Pitching** and **Batting** (each listing
+only its own stats), **Standings** (division standings, or team win%
+over time), and **Pitch Velo**.
+
 ### Browser UI (production)
 
 For real serving, run under gunicorn, which supervises a pool of

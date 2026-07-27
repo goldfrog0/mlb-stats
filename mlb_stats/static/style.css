@@ -53,7 +53,9 @@ body {
 
 #statFields,
 #standingsFields,
-#veloFields {
+#veloFields,
+#divisionFields,
+#teamWinFields {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
@@ -64,8 +66,20 @@ body {
    leaving every field group visible at once regardless of mode. */
 #statFields[hidden],
 #standingsFields[hidden],
-#veloFields[hidden] {
+#veloFields[hidden],
+#divisionFields[hidden],
+#teamWinFields[hidden] {
   display: none;
+}
+
+/* Comparison options only do something once a second name is entered.
+   Greyed out rather than hidden so they stay discoverable. */
+.compare-only.inactive {
+  opacity: 0.4;
+}
+
+.compare-only.inactive label {
+  cursor: default;
 }
 
 .mode-toggle {
