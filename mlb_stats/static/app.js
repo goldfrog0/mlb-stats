@@ -17,21 +17,40 @@ const errorEl = document.getElementById("error");
 const chartEl = document.getElementById("chart");
 const tableContainer = document.getElementById("tableContainer");
 
-async function loadStats() {
-  const resp = await fetch("/api/stats");
-  const stats = await resp.json();
+// The registry is fetched once; the Pitching and Batting tabs each show
+// only their own group, so the dropdown no longer needs a "(pitching)"
+// suffix to disambiguate.
+let allStats = {};
+const DEFAULT_STAT_FOR_GROUP = { pitching: "era", batting: "avg" };
+
+function populateStatSelect(group) {
   statSelect.innerHTML = "";
-  for (const [key, info] of Object.entries(stats)) {
+  for (const [key, info] of Object.entries(allStats)) {
+    if (info.group !== group) continue;
     const option = document.createElement("option");
     option.value = key;
-    option.textContent = `${info.label} (${info.group})`;
-    if (key === "era") option.selected = true;
+    option.textContent = info.label;
+    if (key === DEFAULT_STAT_FOR_GROUP[group]) option.selected = true;
     statSelect.appendChild(option);
   }
 }
 
+async function loadStats() {
+  allStats = await fetch("/api/stats").then((r) => r.json());
+  populateStatSelect(activeMode());
+}
+
 function showError(message) {
   errorEl.textContent = message || "";
+}
+
+// plotSingle/plotCompare serve both the Pitching/Batting tabs and the
+// Standings tab's team win% view, and each has its own "show table"
+// checkbox. Only one field group is ever visible, so the active mode
+// decides which one is authoritative.
+function statTableEnabled() {
+  const id = activeMode() === "standings" ? "teamShowTable" : "showTable";
+  return document.getElementById(id).checked;
 }
 
 // Mask a cumulative series wherever the paired rolling value is null,
@@ -237,7 +256,7 @@ function computeComparisonLayout(layoutMode, showDiff, name1, name2) {
 }
 
 function renderTable(sections, beforeAfterSections, markDate) {
-  if (!document.getElementById("showTable").checked) {
+  if (!statTableEnabled()) {
     tableContainer.innerHTML = "";
     return;
   }
@@ -730,22 +749,68 @@ const modeButtons = document.querySelectorAll(".mode-btn");
 const statFields = document.getElementById("statFields");
 const standingsFields = document.getElementById("standingsFields");
 const veloFields = document.getElementById("veloFields");
+const divisionFields = document.getElementById("divisionFields");
+const teamWinFields = document.getElementById("teamWinFields");
+const standingsViewSelect = document.getElementById("standingsView");
 const player1Input = document.getElementById("player1");
 const veloPlayerInput = document.getElementById("veloPlayer");
+const team1Input = document.getElementById("team1");
+
+// Pitching and Batting share one set of fields; only the stat dropdown
+// differs between them.
+const STAT_MODES = ["pitching", "batting"];
+
+function activeMode() {
+  return document.querySelector(".mode-btn.active").dataset.mode;
+}
+
+function standingsView() {
+  return standingsViewSelect.value;
+}
+
+// Comparison options do nothing until a second name is entered, so grey
+// them out (rather than hide) while they're inert -- they stay
+// discoverable, and disabling stops keyboard focus landing on a control
+// that can't affect the chart.
+function syncCompareOptions() {
+  for (const field of document.querySelectorAll(".compare-only[data-compare-for]")) {
+    const partner = document.getElementById(field.dataset.compareFor);
+    const active = partner.value.trim().length > 0;
+    field.classList.toggle("inactive", !active);
+    for (const control of field.querySelectorAll("select, input")) {
+      control.disabled = !active;
+    }
+  }
+}
 
 function setMode(mode) {
   modeButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === mode));
-  statFields.hidden = mode !== "stats";
+  const isStatMode = STAT_MODES.includes(mode);
+  statFields.hidden = !isStatMode;
   standingsFields.hidden = mode !== "standings";
   veloFields.hidden = mode !== "velo";
+  if (isStatMode) populateStatSelect(mode);
+  setStandingsView(standingsView());
   // A field's "required" doesn't reliably get exempted from constraint
   // validation just because an ancestor is hidden (browser-dependent),
   // so toggle it directly rather than relying on that.
-  player1Input.required = mode === "stats";
+  player1Input.required = isStatMode;
   veloPlayerInput.required = mode === "velo";
+  syncCompareOptions();
+}
+
+function setStandingsView(view) {
+  const inStandings = activeMode() === "standings";
+  divisionFields.hidden = view !== "division";
+  teamWinFields.hidden = view !== "win_pct";
+  team1Input.required = inStandings && view === "win_pct";
 }
 
 modeButtons.forEach((btn) => btn.addEventListener("click", () => setMode(btn.dataset.mode)));
+standingsViewSelect.addEventListener("change", () => setStandingsView(standingsView()));
+for (const id of ["player2", "team2"]) {
+  document.getElementById(id).addEventListener("input", syncCompareOptions);
+}
 
 document.getElementById("controls").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -754,10 +819,29 @@ document.getElementById("controls").addEventListener("submit", async (event) => 
   const mode = document.querySelector(".mode-btn.active").dataset.mode;
 
   try {
-    if (mode === "standings") {
+    if (mode === "standings" && standingsView() === "division") {
       const division = document.getElementById("division").value;
       const season = document.getElementById("standingsSeason").value;
       await plotStandings(division, season);
+    } else if (mode === "standings") {
+      // Team win% over time: same chart machinery as a player stat, just
+      // keyed on team names and with the stat fixed (it's the only one).
+      const team1 = document.getElementById("team1").value.trim();
+      const team2 = document.getElementById("team2").value.trim();
+      const season = document.getElementById("teamSeason").value;
+      const window = document.getElementById("teamWindow").value;
+      const showCumulative = document.getElementById("teamShowCumulative").checked;
+      const start = document.getElementById("teamStart").value;
+      const end = document.getElementById("teamEnd").value;
+      const mark = document.getElementById("teamMark").value;
+      if (team2) {
+        await plotCompare(team1, team2, "win_pct", season, window, showCumulative,
+                          document.getElementById("teamLayout").value,
+                          document.getElementById("teamShowDiff").checked,
+                          start, end, mark);
+      } else {
+        await plotSingle(team1, "win_pct", season, window, showCumulative, start, end, mark);
+      }
     } else if (mode === "velo") {
       const player = document.getElementById("veloPlayer").value.trim();
       const player2 = document.getElementById("veloPlayer2").value.trim();
@@ -855,6 +939,9 @@ wireAutocomplete("veloPlayer2", "veloPlayer2-suggestions");
 // back to the current season server-side when the param is omitted).
 document.getElementById("season").value = new Date().getFullYear();
 document.getElementById("standingsSeason").value = new Date().getFullYear();
+document.getElementById("teamSeason").value = new Date().getFullYear();
 document.getElementById("veloSeason").value = new Date().getFullYear();
 
+setStandingsView(standingsView());
+syncCompareOptions();
 loadStats();
