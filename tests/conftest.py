@@ -159,24 +159,64 @@ def velo_game_splits() -> list[dict[str, Any]]:
     ]
 
 
+def _pitch(
+    pitch_type: str, velo: float | None, result: str, zone: int | None,
+    spin: float | None, break_h: float | None, break_v_ind: float | None,
+    extension: float | None, pitcher_id: int = PITCHER_ID,
+) -> dict[str, Any]:
+    """One pitch in the shape get_game_pitches returns it. break_v (which
+    includes gravity) is derived from the induced value so the two stay
+    self-consistent without another hand-maintained column."""
+    return {
+        "pitcher_id": pitcher_id, "pitch_type": pitch_type, "velo": velo,
+        "spin_rate": spin, "break_h": break_h,
+        "break_v": None if break_v_ind is None else break_v_ind - 28.0,
+        "break_v_ind": break_v_ind, "extension": extension,
+        "zone": zone, "result": result,
+    }
+
+
 @pytest.fixture
 def game_pitches_by_pk() -> dict[int, list[dict[str, Any]]]:
     """Pitches in the shape get_game_pitches returns them, keyed by
-    gamePk. Game 111 includes another pitcher's pitch and one with no
-    tracked velocity -- build_pitch_dataframe must drop both, leaving
-    hand-checkable per-game numbers: game 111 -> 3 pitches (97/95/85),
-    game 222 -> 2 pitches (98.5/84)."""
+    gamePk. Game 111 includes another pitcher's pitch and one the tracking
+    system missed entirely (no velo/zone/movement) -- build_pitch_dataframe
+    drops both, leaving hand-checkable velocities: game 111 -> 3 pitches
+    (97/95/85), game 222 -> 2 pitches (98.5/84).
+
+    Outcome/zone tallies for this pitcher, hand-counted for the pitch-metric
+    tests (zone 1-9 = in the strike zone, 11-14 = outside):
+
+        game 111: 4 pitches | swings 2 | whiffs 1 | called strikes 0
+                  out-of-zone 1 | chases 0
+                  -> whiff 50%   CSW 25%   chase 0%
+        game 222: 2 pitches | swings 1 | whiffs 0 | called strikes 1
+                  out-of-zone 1 | chases 1
+                  -> whiff 0%    CSW 50%   chase 100%
+        combined: 6 pitches | swings 3 | whiffs 1 | called strikes 1
+                  out-of-zone 2 | chases 1
+                  -> whiff 33.3% CSW 33.3% chase 50%
+
+    (swing = swinging_strike + foul + in_play; whiff = swinging_strike;
+    CSW = called_strike + swinging_strike over all pitches; chase = a swing
+    at zone >= 11. The untracked pitch has zone None, so it is excluded from
+    the chase denominator but still counts as a pitch.)
+
+    Mean spin is a round number per game -- 2300 rpm (111), 2500 rpm (222) --
+    so the "stuff stays flat" control channel is easy to assert.
+    """
     return {
         111: [
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Four-Seam Fastball", "velo": 97.0},
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Four-Seam Fastball", "velo": 95.0},
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Slider", "velo": 85.0},
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Slider", "velo": None},
-            {"pitcher_id": 999, "pitch_type": "Sinker", "velo": 92.0},
+            _pitch("Four-Seam Fastball", 97.0, "swinging_strike", 5, 2400.0, 8.0, 17.0, 6.9),
+            _pitch("Four-Seam Fastball", 95.0, "foul", 3, 2300.0, 7.5, 16.0, 7.0),
+            _pitch("Slider", 85.0, "ball", 13, 2200.0, -4.0, 1.0, 6.8),
+            # Untracked: no velocity, no zone, no movement, unclassifiable.
+            _pitch("Slider", None, "other", None, None, None, None, None),
+            _pitch("Sinker", 92.0, "called_strike", 5, 2000.0, 14.0, 8.0, 6.7, pitcher_id=999),
         ],
         222: [
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Four-Seam Fastball", "velo": 98.5},
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Curveball", "velo": 84.0},
+            _pitch("Four-Seam Fastball", 98.5, "called_strike", 4, 2450.0, 8.2, 17.5, 7.1),
+            _pitch("Curveball", 84.0, "in_play", 12, 2550.0, -6.0, -8.0, 6.9),
         ],
     }
 

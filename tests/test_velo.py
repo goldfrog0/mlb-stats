@@ -36,26 +36,47 @@ class FakeResponse:
         return self._payload
 
 
+def _pitch_event(
+    pitch_type="Four-Seam Fastball", velo=97.1, *, spin=2300.0, break_h=8.0,
+    break_v=-11.0, break_v_ind=17.0, extension=6.9, zone=1, details=None,
+):
+    """A feed pitch event in the shape the live API returns (verified
+    against /api/v1.1/game/{pk}/feed/live). details defaults to a called
+    strike; pass your own to exercise another outcome."""
+    return {
+        "isPitch": True,
+        "details": {
+            "type": {"description": pitch_type},
+            "description": "Called Strike", "isStrike": True,
+            "isBall": False, "isInPlay": False,
+            **(details or {}),
+        },
+        "pitchData": {
+            "startSpeed": velo, "zone": zone, "extension": extension,
+            "breaks": {"spinRate": spin, "breakHorizontal": break_h,
+                       "breakVertical": break_v, "breakVerticalInduced": break_v_ind},
+        },
+    }
+
+
 FEED_PAYLOAD = {
     "liveData": {"plays": {"allPlays": [
         {
             "matchup": {"pitcher": {"id": PITCHER_ID}},
             "playEvents": [
-                {"isPitch": True,
-                 "details": {"type": {"description": "Four-Seam Fastball"}},
-                 "pitchData": {"startSpeed": 97.1}},
+                _pitch_event(),
                 # A non-pitch event (pickoff attempt, mound visit, ...)
                 {"isPitch": False, "details": {}},
-                # A pitch the tracking system missed: no type, no velocity
+                # A pitch the tracking system missed entirely: no type, no
+                # velocity, no tracking data, and no outcome flags.
                 {"isPitch": True, "details": {}, "pitchData": {}},
             ],
         },
         {
             "matchup": {"pitcher": {"id": 999}},
             "playEvents": [
-                {"isPitch": True,
-                 "details": {"type": {"description": "Slider"}},
-                 "pitchData": {"startSpeed": 86.0}},
+                _pitch_event("Slider", 86.0, details={
+                    "description": "Ball", "isStrike": False, "isBall": True}),
             ],
         },
     ]}},
@@ -76,14 +97,60 @@ class TestGetGamePitches:
     def test_flattens_every_pitch_from_every_pitcher(self) -> None:
         pitches = api.get_game_pitches(123)
         assert pitches == [
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Four-Seam Fastball", "velo": 97.1},
-            {"pitcher_id": PITCHER_ID, "pitch_type": "Unknown", "velo": None},
-            {"pitcher_id": 999, "pitch_type": "Slider", "velo": 86.0},
+            {"pitcher_id": PITCHER_ID, "pitch_type": "Four-Seam Fastball", "velo": 97.1,
+             "spin_rate": 2300.0, "break_h": 8.0, "break_v": -11.0, "break_v_ind": 17.0,
+             "extension": 6.9, "zone": 1, "result": "called_strike"},
+            # Untracked pitch: every measured field None, result still a string.
+            {"pitcher_id": PITCHER_ID, "pitch_type": "Unknown", "velo": None,
+             "spin_rate": None, "break_h": None, "break_v": None, "break_v_ind": None,
+             "extension": None, "zone": None, "result": "other"},
+            {"pitcher_id": 999, "pitch_type": "Slider", "velo": 86.0,
+             "spin_rate": 2300.0, "break_h": 8.0, "break_v": -11.0, "break_v_ind": 17.0,
+             "extension": 6.9, "zone": 1, "result": "ball"},
         ]
 
     def test_non_pitch_events_are_skipped(self) -> None:
         # 4 play events in the feed, but only 3 are pitches.
         assert len(api.get_game_pitches(123)) == 3
+
+
+class TestClassifyPitchResult:
+    """Every case here mirrors a real (code, description, flag) combination
+    observed in live feeds -- 1062 pitches across four games produced
+    exactly twelve variants, all covered below."""
+
+    @pytest.mark.parametrize("description, flags, expected", [
+        # Balls: plain, in the dirt, and hit-by-pitch (all carry isBall).
+        ("Ball", {"isBall": True}, "ball"),
+        ("Ball In Dirt", {"isBall": True}, "ball"),
+        ("Hit By Pitch", {"isBall": True}, "ball"),
+        # Strikes, split by how they happened.
+        ("Called Strike", {"isStrike": True}, "called_strike"),
+        ("Swinging Strike", {"isStrike": True}, "swinging_strike"),
+        # A blocked swinging strike is still a whiff (block follows the miss).
+        ("Swinging Strike (Blocked)", {"isStrike": True}, "swinging_strike"),
+        # Foul tip is contact, not a whiff -- the bat touched the ball.
+        ("Foul", {"isStrike": True}, "foul"),
+        ("Foul Tip", {"isStrike": True}, "foul"),
+        # Balls in play, however the play turned out.
+        ("In play, out(s)", {"isInPlay": True}, "in_play"),
+        ("In play, no out", {"isInPlay": True}, "in_play"),
+        ("In play, run(s)", {"isInPlay": True}, "in_play"),
+        # A bunt attempt is not a swing, so it stays out of swing/whiff counts.
+        ("Missed Bunt", {"isStrike": True}, "other"),
+    ])
+    def test_live_observed_variants(self, description, flags, expected) -> None:
+        assert api._classify_pitch_result({"description": description, **flags}) == expected
+
+    def test_unknown_event_is_other_not_an_error(self) -> None:
+        # A future/rare code must degrade quietly rather than break a plot.
+        assert api._classify_pitch_result({"description": "Some New Thing 2030"}) == "other"
+        assert api._classify_pitch_result({}) == "other"
+
+    def test_in_play_wins_over_strike_flags(self) -> None:
+        # Defensive: if a feed ever set both, a batted ball is not a whiff.
+        assert api._classify_pitch_result(
+            {"description": "In play, out(s)", "isInPlay": True, "isStrike": True}) == "in_play"
 
 
 class TestFilterSplitsByDate:
