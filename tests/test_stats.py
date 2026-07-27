@@ -18,9 +18,16 @@ def test_every_config_is_complete() -> None:
             for component in config["composite_of"]:
                 assert component in STAT_CONFIGS, f"{key} references unknown stat {component}"
         elif "computation" in config:
-            # Bespoke-computation stats bypass the rate machinery; the
-            # marker must be one the plotting code actually handles.
-            assert config["computation"] == "war_approx", key
+            # Bespoke-source stats: the marker must be one the loaders
+            # actually dispatch on, or the stat silently falls through to
+            # the plain game-log path and reads the wrong fields.
+            assert config["computation"] in ("war_approx", "pitch_events"), key
+            if config["computation"] == "pitch_events":
+                # Still an ordinary rate once its counts exist, so it must
+                # carry the fields the rate machinery sums.
+                assert config["numerator_fields"], key
+                assert config["denominator_fields"], key
+                assert config["multiplier"], key
         else:
             assert config["numerator_fields"], key
             assert config["denominator_fields"], key
