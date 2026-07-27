@@ -236,13 +236,16 @@ function computeComparisonLayout(layoutMode, showDiff, name1, name2) {
   return { axes, plotlyLayout };
 }
 
-function renderTable(sections) {
+function renderTable(sections, beforeAfterSections, markDate) {
   if (!document.getElementById("showTable").checked) {
     tableContainer.innerHTML = "";
     return;
   }
 
   let html = "";
+  for (const { name, records } of beforeAfterSections || []) {
+    html += renderBeforeAfter(name, records, markDate);
+  }
   for (const { title, records } of sections) {
     html += `<h2>${title}</h2><table><thead><tr>
       <th>Date</th><th>Opponent</th><th>Game</th><th>Season</th><th>Rolling</th>
@@ -312,12 +315,72 @@ function renderStandingsTable(divisionName, teams) {
   tableContainer.innerHTML = html;
 }
 
+// Dashed vertical marker at a date of interest, as Plotly layout shapes.
+// One shape per x-axis so every panel of a multi-panel layout gets it.
+// xValue is a date string on date axes, or a numeric position on the
+// velo chart's categorical game axis.
+function markDateShapes(xValue, xAxisRefs) {
+  return (xAxisRefs || ["x"]).map((ref) => ({
+    type: "line", xref: ref, yref: "paper",
+    x0: xValue, x1: xValue, y0: 0, y1: 1,
+    line: { color: "black", width: 1.5, dash: "dot" }, opacity: 0.7,
+  }));
+}
+
+function markDateAnnotation(xValue, label) {
+  return {
+    x: xValue, y: 1, xref: "x", yref: "paper", text: label,
+    showarrow: false, xanchor: "left", yanchor: "bottom",
+    font: { size: 10, color: "black" }, opacity: 0.7,
+  };
+}
+
+// Where a date sits on the velo chart's integer game axis: the gap
+// before the first game on or after it (mirrors the CLI).
+function markPositionOnIndexAxis(dates, markDate) {
+  const i = dates.findIndex((d) => d >= markDate);
+  return (i === -1 ? dates.length : i) - 0.5;
+}
+
+// Before/after summary of the per-game values, matching the CLI's
+// format_before_after_table: the marked date counts as "after", means
+// are of per-game values (never the rolling line), and games where the
+// stat is undefined are excluded from both count and mean.
+function beforeAfterSummary(records, markDate) {
+  const side = (keep) => {
+    const values = records
+      .filter((r) => (r.date >= markDate) === keep)
+      .map((r) => r.game)
+      .filter((v) => v !== null && v !== undefined && !Number.isNaN(v));
+    const mean = values.length
+      ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    return { games: values.length, mean };
+  };
+  const before = side(false);
+  const after = side(true);
+  const change = (before.mean === null || after.mean === null)
+    ? null : after.mean - before.mean;
+  return { before, after, change };
+}
+
+function renderBeforeAfter(name, records, markDate) {
+  const { before, after, change } = beforeAfterSummary(records, markDate);
+  const fmt = (v) => (v === null ? "–" : v.toFixed(3));
+  return `<h2>${name} — before/after ${markDate}</h2><table><thead><tr>
+    <th>Period</th><th>Games</th><th>Mean</th><th>Change</th>
+  </tr></thead><tbody>
+    <tr><td>before</td><td>${before.games}</td><td>${fmt(before.mean)}</td><td></td></tr>
+    <tr><td>after</td><td>${after.games}</td><td>${fmt(after.mean)}</td>
+        <td>${change === null ? "" : (change >= 0 ? "+" : "") + change.toFixed(3)}</td></tr>
+  </tbody></table>`;
+}
+
 // Optional &start=/&end= fragment, shared by the stat endpoints.
 function dateRangeQuery(start, end) {
   return (start ? `&start=${start}` : "") + (end ? `&end=${end}` : "");
 }
 
-async function plotSingle(player, stat, season, window, showCumulative, start, end) {
+async function plotSingle(player, stat, season, window, showCumulative, start, end, markDate) {
   const url = `/api/player?name=${encodeURIComponent(player)}&stat=${stat}&season=${season}&window=${window}`
             + dateRangeQuery(start, end);
   const resp = await fetch(url);
@@ -325,18 +388,24 @@ async function plotSingle(player, stat, season, window, showCumulative, start, e
   if (!resp.ok) throw new Error(payload.detail || "Request failed");
 
   const traces = buildSingleTraces(payload.data, payload.label, showCumulative);
-  Plotly.newPlot(chartEl, traces, {
+  const layout = {
     title: `${payload.name} — ${payload.label} Over Time (${season} Season)`,
     yaxis: { title: payload.label },
     xaxis: { title: "Date" },
     legend: HORIZONTAL_LEGEND,
     margin: { b: 110 },
-  }, { responsive: true });
+  };
+  if (markDate) {
+    layout.shapes = markDateShapes(markDate);
+    layout.annotations = [markDateAnnotation(markDate, markDate)];
+  }
+  Plotly.newPlot(chartEl, traces, layout, { responsive: true });
 
-  renderTable([{ title: payload.name, records: payload.data }]);
+  renderTable([{ title: payload.name, records: payload.data }],
+              markDate ? [{ name: payload.name, records: payload.data }] : null, markDate);
 }
 
-async function plotCompare(player1, player2, stat, season, window, showCumulative, layoutMode, showDiff, start, end) {
+async function plotCompare(player1, player2, stat, season, window, showCumulative, layoutMode, showDiff, start, end, markDate) {
   const url = `/api/compare?player1=${encodeURIComponent(player1)}&player2=${encodeURIComponent(player2)}&stat=${stat}&season=${season}&window=${window}`
             + dateRangeQuery(start, end);
   const resp = await fetch(url);
@@ -372,12 +441,20 @@ async function plotCompare(player1, player2, stat, season, window, showCumulativ
     ? `${name1} vs ${name2} — ${label} Rolling ${window}-Game Average (${season} Season)`
     : `${label} Rolling ${window}-Game Average (${season} Season)`;
 
+  if (markDate) {
+    // One shape per panel's x-axis; overlay reuses "x" for both.
+    const refs = [...new Set(Object.values(axes).map((a) => a.xaxis))];
+    plotlyLayout.shapes = (plotlyLayout.shapes || []).concat(markDateShapes(markDate, refs));
+  }
+
   Plotly.newPlot(chartEl, traces, plotlyLayout, { responsive: true });
 
-  renderTable([
-    { title: name1, records: payload.player1.data },
-    { title: name2, records: payload.player2.data },
-  ]);
+  renderTable(
+    [{ title: name1, records: payload.player1.data },
+     { title: name2, records: payload.player2.data }],
+    markDate ? [{ name: name1, records: payload.player1.data },
+                { name: name2, records: payload.player2.data }] : null,
+    markDate);
 }
 
 // One column of jittered dots per game, colored by pitch type, plus a
@@ -389,7 +466,7 @@ async function plotCompare(player1, player2, stat, season, window, showCumulativ
 const VELO_PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
                       "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"];
 
-async function plotVelo(player, season, start, end, box) {
+async function plotVelo(player, season, start, end, box, markDate) {
   let url = `/api/pitch-velocities?name=${encodeURIComponent(player)}&season=${season}`;
   if (start) url += `&start=${start}`;
   if (end) url += `&end=${end}`;
@@ -454,7 +531,7 @@ async function plotVelo(player, season, start, end, box) {
     hovertemplate: "%{y:.1f} mph<extra>Game max</extra>",
   });
 
-  Plotly.newPlot(chartEl, traces, {
+  const veloLayout = {
     title: `${payload.name} — Pitch Velocities by Game (${season} Season)`,
     // type linear (not auto): box traces would otherwise flip the axis to
     // categorical and break the dots' fractional jitter positions.
@@ -468,7 +545,13 @@ async function plotVelo(player, season, start, end, box) {
     legend: { ...HORIZONTAL_LEGEND, y: -0.28 },
     margin: { b: 130 },
     height: 570,
-  }, { responsive: true });
+  };
+  if (markDate) {
+    const pos = markPositionOnIndexAxis(dates, markDate);
+    veloLayout.shapes = markDateShapes(pos);
+    veloLayout.annotations = [markDateAnnotation(pos, markDate)];
+  }
+  Plotly.newPlot(chartEl, traces, veloLayout, { responsive: true });
 
   renderVeloTable(payload.name, pitches, dates);
 }
@@ -503,7 +586,7 @@ function renderVeloTable(playerName, pitches, dates) {
 // as a marked mean line over a shaded min-max band (mirrors the CLI's
 // plot_pitch_velocity_comparison). Real date x-axis, arranged stacked /
 // side-by-side / overlay.
-async function plotVeloCompare(player1, player2, season, start, end, pitchType, layoutMode, box) {
+async function plotVeloCompare(player1, player2, season, start, end, pitchType, layoutMode, box, markDate) {
   let url = `/api/pitch-velocities-compare?player1=${encodeURIComponent(player1)}`
           + `&player2=${encodeURIComponent(player2)}&season=${season}`
           + `&pitch_type=${encodeURIComponent(pitchType)}`;
@@ -526,6 +609,11 @@ async function plotVeloCompare(player1, player2, season, start, end, pitchType, 
   plotlyLayout.title = layoutMode === "overlay"
     ? `${p1.name} vs ${p2.name} — ${payload.pitch_type} Velocity (${season} Season)`
     : `${payload.pitch_type} Velocity by Game (${season} Season)`;
+
+  if (markDate) {
+    const refs = [...new Set(Object.values(axes).map((a) => a.xaxis))];
+    plotlyLayout.shapes = (plotlyLayout.shapes || []).concat(markDateShapes(markDate, refs));
+  }
 
   Plotly.newPlot(chartEl, traces, plotlyLayout, { responsive: true });
   renderVeloComparisonTable([p1, p2], payload.pitch_type);
@@ -677,14 +765,16 @@ document.getElementById("controls").addEventListener("submit", async (event) => 
       const start = document.getElementById("veloStart").value;
       const end = document.getElementById("veloEnd").value;
       const box = document.getElementById("veloBox").value;
+      const veloMark = document.getElementById("veloMark").value;
       if (player2) {
         const pitchType = document.getElementById("veloPitchType").value.trim() || "Four-Seam Fastball";
         const layoutMode = document.getElementById("veloLayout").value;
         // In comparison any box selection means per-game boxes (one pitch
         // type already), so "type" and "game" both just turn boxes on.
-        await plotVeloCompare(player, player2, season, start, end, pitchType, layoutMode, Boolean(box));
+        await plotVeloCompare(player, player2, season, start, end, pitchType, layoutMode,
+                              Boolean(box), veloMark);
       } else {
-        await plotVelo(player, season, start, end, box);
+        await plotVelo(player, season, start, end, box, veloMark);
       }
     } else {
       const player1 = document.getElementById("player1").value.trim();
@@ -697,12 +787,14 @@ document.getElementById("controls").addEventListener("submit", async (event) => 
       const showDiff = document.getElementById("showDiff").checked;
       const statStart = document.getElementById("statStart").value;
       const statEnd = document.getElementById("statEnd").value;
+      const statMark = document.getElementById("statMark").value;
 
       if (player2) {
         await plotCompare(player1, player2, stat, season, window, showCumulative,
-                          layoutMode, showDiff, statStart, statEnd);
+                          layoutMode, showDiff, statStart, statEnd, statMark);
       } else {
-        await plotSingle(player1, stat, season, window, showCumulative, statStart, statEnd);
+        await plotSingle(player1, stat, season, window, showCumulative,
+                         statStart, statEnd, statMark);
       }
     }
   } catch (err) {
