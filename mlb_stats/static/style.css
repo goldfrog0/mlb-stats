@@ -82,13 +82,18 @@ body {
   cursor: default;
 }
 
+/* A 2x2 grid rather than a flex row: four tabs don't fit across a 300px
+   sidebar, and as flex items they wouldn't shrink below their own label
+   width (min-width defaults to auto), so the last one overflowed the
+   sidebar instead of wrapping. Fixed columns also keep every tab the
+   same size regardless of label length. */
 .mode-toggle {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 0.4rem;
 }
 
 .mode-btn {
-  flex: 1;
   padding: 0.45rem 0.5rem;
   background: var(--bg);
   color: var(--text-muted);
