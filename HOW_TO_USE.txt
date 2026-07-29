@@ -187,26 +187,17 @@ These only apply when a second player is given.
        mlb-stats "Shohei Ohtani" "Paul Skenes" --stat era --show-cumulative
 
 --diff
-     Add a panel below the main chart showing player 1's PER-GAME
+     Add a panel below the main chart showing player 1's rolling
      value minus player 2's, shaded by whoever is ahead at each point.
-
-     It uses each game's own value rather than the rolling line, so a
-     spike is one actual game rather than something smeared across the
-     whole window -- the lines above already show the smoothed picture.
-     Expect it to look jagged next to them; that's the point.
-
      Since the two players are rarely on the same game schedule, this
-     reindexes both onto the union of their game dates and holds each
-     player's latest value until they next play. Read a flat stretch as
-     "how they compared as of their most recent outings", not as a
-     claim that either played that day.
+     reindexes both onto the union of both players' game dates and
+     forward-fills each player's rolling value between their games.
 
-     One thing to be aware of: a per-game rate can be enormous when its
-     denominator is tiny -- a pitcher charged 5 earned runs while
-     recording two outs has a game ERA near 68. Those are real, but a
-     single such game will dominate the panel's scale and flatten
-     everything else. The rolling lines above are the place to read the
-     trend; the panel is for spotting individual games.
+     It compares the rolling lines rather than each game's own value on
+     purpose: a per-game rate can be enormous when its denominator is
+     tiny -- a pitcher charged 5 earned runs while recording two outs
+     has a game ERA near 68 -- and one such game flattens the panel's
+     scale for the rest of the season.
 
        mlb-stats "Shohei Ohtani" "Paul Skenes" --stat era --diff
 
