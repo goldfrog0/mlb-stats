@@ -549,7 +549,8 @@ def plot_stat(
     )
     if mark_date:
         _draw_mark_line(None, pd.Timestamp(mark_date), mark_date)
-    plt.title(f"{player_name} — {label} Over Time ({season} Season)")
+    plt.title(f"{player_name} — {label} Over Time "
+              f"({season} Season, {window}-game rolling)")
     plt.ylabel(label)
     plt.xlabel("Date")
     plt.legend()
@@ -558,24 +559,32 @@ def plot_stat(
     _finish_plot(save_path)
 
 
-def _rolling_by_date(df: pd.DataFrame) -> pd.Series:
-    """A "rolling" series indexed by date, collapsed to the last game on
-    any date with more than one (doubleheaders for a team, or -- in
+def _game_values_by_date(df: pd.DataFrame) -> pd.Series:
+    """A per-game value series indexed by date, collapsed to the last game
+    on any date with more than one (doubleheaders for a team, or -- in
     principle -- a player who appeared twice in one day). reindex()
-    requires a unique index, and df is already sorted by date, so
-    keeping the last occurrence per date is both correct (it reflects
-    the rolling value as of the end of that date) and required."""
-    s = df.set_index("date")["rolling"]
+    requires a unique index, and df is already sorted by date, so keeping
+    the last occurrence per date is both correct and required."""
+    s = df.set_index("date")["game"]
     return s[~s.index.duplicated(keep="last")]
 
 
-def _reindexed_rolling_diff(df1: pd.DataFrame, df2: pd.DataFrame) -> pd.DataFrame:
-    """Compute player1's rolling value minus player2's, reindexed onto the
-    union of both players' game dates. A player's rolling value holds
-    (forward-fill) between their games until their next one, since the
-    two players are rarely on the same game schedule."""
-    s1 = _rolling_by_date(df1)
-    s2 = _rolling_by_date(df2)
+def _reindexed_game_diff(df1: pd.DataFrame, df2: pd.DataFrame) -> pd.DataFrame:
+    """Player1's per-game value minus player2's, reindexed onto the union
+    of both players' game dates.
+
+    The diff is built from each game's own value rather than the rolling
+    line, so a spike in the panel is one actual game rather than
+    something smeared across a whole window. It is correspondingly
+    noisier -- that is the point: the rolling lines above already show
+    the smoothed picture.
+
+    The two are rarely on the same schedule, so a player's latest value
+    is held (forward-fill) until they next play. Read a segment as "how
+    they compared as of their most recent outings", not as a claim that
+    either played on that date."""
+    s1 = _game_values_by_date(df1)
+    s2 = _game_values_by_date(df2)
     all_dates = s1.index.union(s2.index).sort_values()
     diff = s1.reindex(all_dates).ffill() - s2.reindex(all_dates).ffill()
     return pd.DataFrame({"date": all_dates, "diff": diff.to_numpy()})
@@ -585,14 +594,14 @@ def _draw_diff_panel(
     ax: Axes, df1: pd.DataFrame, name1: str, df2: pd.DataFrame, name2: str,
     color1: str, color2: str, label: str,
 ) -> None:
-    diff_df = _reindexed_rolling_diff(df1, df2)
+    diff_df = _reindexed_game_diff(df1, df2)
     ax.fill_between(diff_df["date"], diff_df["diff"], 0,
                      where=(diff_df["diff"] >= 0), color=color1, alpha=0.3, interpolate=True)
     ax.fill_between(diff_df["date"], diff_df["diff"], 0,
                      where=(diff_df["diff"] < 0), color=color2, alpha=0.3, interpolate=True)
     ax.plot(diff_df["date"], diff_df["diff"], color="black", linewidth=1)
     ax.axhline(0, color="gray", linewidth=1)
-    ax.set_ylabel(f"{label} diff\n({name1} − {name2})")
+    ax.set_ylabel(f"Per-game {label} diff\n({name1} − {name2})")
     ax.set_xlabel("Date")
     ax.tick_params(axis="x", rotation=45)
 
@@ -682,7 +691,8 @@ def plot_stat_comparison(
         ax.set_xlabel("Date")
         ax.legend()
         ax.tick_params(axis="x", rotation=45)
-        ax.set_title(f"{name1} vs {name2} — {label} Rolling {window}-Game Average ({season} Season)")
+        ax.set_title(f"{name1} vs {name2} — {label} "
+                     f"({season} Season, {window}-game rolling)")
     else:
         for ax, _, name, _ in panels:
             ax.set_ylabel(label)
@@ -690,7 +700,7 @@ def plot_stat_comparison(
             ax.tick_params(axis="x", rotation=45)
             ax.set_title(name)
         panels[-1][0].set_xlabel("Date")
-        fig.suptitle(f"{label} Rolling {window}-Game Average ({season} Season)")
+        fig.suptitle(f"{label} ({season} Season, {window}-game rolling)")
 
     if diff_ax is not None:
         _draw_diff_panel(diff_ax, df1, name1, df2, name2, color1, color2, label)

@@ -61,12 +61,12 @@ function maskedCumulative(records) {
   return records.map((r) => (r.rolling === null ? null : r.cumulative));
 }
 
-function buildSingleTraces(records, label, showCumulative) {
+function buildSingleTraces(records, label, showCumulative, window) {
   const traces = [
     {
       x: records.map((r) => r.date),
       y: records.map((r) => r.rolling),
-      name: `Rolling ${label}`,
+      name: `Rolling ${window}-game ${label}`,
       mode: "lines",
       line: { color: COLOR1, width: 3 },
       text: records.map((r) => r.opponent),
@@ -119,12 +119,15 @@ function buildComparisonTraces(records, name, color, showCumulative, axisIds) {
   return traces;
 }
 
-// Player1's rolling value minus player2's, reindexed onto the union of
+// Player1's PER-GAME value minus player2's, reindexed onto the union of
 // both players' game dates with forward-fill (mirrors the CLI's
-// _reindexed_rolling_diff in plots.py).
+// _reindexed_game_diff in plots.py). Built from each game's own value
+// rather than the rolling line, so a spike is one real game instead of
+// something smeared across a window; the rolling lines above already
+// give the smoothed view.
 function computeDiff(records1, records2) {
-  const map1 = new Map(records1.map((r) => [r.date, r.rolling]));
-  const map2 = new Map(records2.map((r) => [r.date, r.rolling]));
+  const map1 = new Map(records1.map((r) => [r.date, r.game]));
+  const map2 = new Map(records2.map((r) => [r.date, r.game]));
   const allDates = Array.from(new Set([...map1.keys(), ...map2.keys()])).sort();
 
   let last1 = null;
@@ -158,7 +161,7 @@ function buildDiffTraces(dates, diff, color1, color2, axisIds) {
     },
     {
       x: dates, y: diff, mode: "lines", line: { color: "black", width: 1 },
-      showlegend: false, hovertemplate: "%{x}<br>%{y:.3f}<extra>Diff</extra>",
+      showlegend: false, hovertemplate: "%{x}<br>%{y:.3f}<extra>Per-game diff</extra>",
       xaxis: axisIds.xaxis, yaxis: axisIds.yaxis,
     },
   ];
@@ -406,9 +409,10 @@ async function plotSingle(player, stat, season, window, showCumulative, start, e
   const payload = await resp.json();
   if (!resp.ok) throw new Error(payload.detail || "Request failed");
 
-  const traces = buildSingleTraces(payload.data, payload.label, showCumulative);
+  const traces = buildSingleTraces(payload.data, payload.label, showCumulative, window);
   const layout = {
-    title: `${payload.name} — ${payload.label} Over Time (${season} Season)`,
+    title: `${payload.name} — ${payload.label} Over Time `
+         + `(${season} Season, ${window}-game rolling)`,
     yaxis: { title: payload.label },
     xaxis: { title: "Date" },
     legend: HORIZONTAL_LEGEND,
@@ -447,8 +451,9 @@ async function plotCompare(player1, player2, stat, season, window, showCumulativ
   if (showDiff) {
     const { dates, diff } = computeDiff(payload.player1.data, payload.player2.data);
     traces.push(...buildDiffTraces(dates, diff, COLOR1, COLOR2, axes.diff));
-    plotlyLayout.yaxis3 ? (plotlyLayout.yaxis3.title = `${label} diff<br>(${name1} − ${name2})`)
-                        : (plotlyLayout.yaxis2.title = `${label} diff<br>(${name1} − ${name2})`);
+    const diffTitle = `Per-game ${label} diff<br>(${name1} − ${name2})`;
+    plotlyLayout.yaxis3 ? (plotlyLayout.yaxis3.title = diffTitle)
+                        : (plotlyLayout.yaxis2.title = diffTitle);
     plotlyLayout.shapes = [{
       type: "line", xref: "paper", x0: 0, x1: 1,
       yref: axes.diff.yaxis, y0: 0, y1: 0,
@@ -457,8 +462,8 @@ async function plotCompare(player1, player2, stat, season, window, showCumulativ
   }
 
   plotlyLayout.title = layoutMode === "overlay"
-    ? `${name1} vs ${name2} — ${label} Rolling ${window}-Game Average (${season} Season)`
-    : `${label} Rolling ${window}-Game Average (${season} Season)`;
+    ? `${name1} vs ${name2} — ${label} (${season} Season, ${window}-game rolling)`
+    : `${label} (${season} Season, ${window}-game rolling)`;
 
   if (markDate) {
     // One shape per panel's x-axis; overlay reuses "x" for both.

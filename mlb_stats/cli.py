@@ -26,6 +26,7 @@ from mlb_stats.plots import (
     build_standings_dataframe,
     build_team_win_dataframe,
     add_rolling_stat,
+    compute_game_value,
     filter_games_by_date,
     filter_pitch_type,
     filter_splits_by_date,
@@ -93,6 +94,9 @@ def _load_stat_dataframe(
             get_game_log(player_id, season, config["group"]), start_date, end_date)
         df = build_stat_dataframe(splits, stat_key)
     df = add_rolling_stat(df, stat_key, window)
+    # Each game's own value, which the diff panel and the table both read
+    # (web.py's loader does the same -- keep the two in step).
+    df["game"] = compute_game_value(df, stat_key)
     return df, full_name
 
 
