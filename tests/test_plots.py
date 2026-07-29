@@ -8,7 +8,7 @@ import pytest
 
 from mlb_stats.plots import (
     _parse_innings_pitched,
-    _reindexed_game_diff,
+    _reindexed_rolling_diff,
     _to_float,
     add_rolling_stat,
     build_stat_dataframe,
@@ -108,10 +108,11 @@ class TestFormatStatTable:
         assert "NaN" in first_row
 
 
-class TestReindexedGameDiff:
-    """The diff panel subtracts PER-GAME values, not rolling ones, so a
-    spike in it is one real game rather than something smeared across a
-    window.
+class TestReindexedRollingDiff:
+    """The diff panel subtracts the two ROLLING lines. A per-game basis
+    was tried and reverted: per-game rates blow up on tiny denominators
+    (five earned runs in two outs is a game ERA near 68), and one such
+    game flattened the panel's scale for a whole season.
 
     MLB schedules include doubleheaders -- two games on the same calendar
     date -- which produces duplicate "date" values. That broke pandas'
@@ -121,43 +122,44 @@ class TestReindexedGameDiff:
     same bug, so this is tested at the shared function, not just for
     teams."""
 
-    def _df(self, dates: list[str], game: list[float]) -> pd.DataFrame:
-        return pd.DataFrame({"date": pd.to_datetime(dates), "game": game})
+    def _df(self, dates: list[str], rolling: list[float]) -> pd.DataFrame:
+        return pd.DataFrame({"date": pd.to_datetime(dates), "rolling": rolling})
 
     def test_duplicate_date_does_not_raise(self) -> None:
         df1 = self._df(["2026-04-01", "2026-04-02", "2026-04-02"], [1.0, 2.0, 3.0])
         df2 = self._df(["2026-04-01", "2026-04-02"], [0.5, 0.5])
-        _reindexed_game_diff(df1, df2)  # must not raise
+        _reindexed_rolling_diff(df1, df2)  # must not raise
 
     def test_duplicate_date_uses_the_later_game(self) -> None:
-        # The second game on 04-02 (game=3.0) should win over the first
-        # (game=2.0): it is the later of the two.
+        # Second game on 04-02 (rolling=3.0) should win over the first
+        # (rolling=2.0), since it reflects the later, more complete state.
         df1 = self._df(["2026-04-01", "2026-04-02", "2026-04-02"], [1.0, 2.0, 3.0])
         df2 = self._df(["2026-04-01", "2026-04-02"], [0.5, 0.5])
-        result = _reindexed_game_diff(df1, df2)
+        result = _reindexed_rolling_diff(df1, df2)
         row = result[result["date"] == pd.Timestamp("2026-04-02")]
         assert row["diff"].iloc[0] == pytest.approx(3.0 - 0.5)
 
     def test_no_duplicates_still_works(self) -> None:
         df1 = self._df(["2026-04-01", "2026-04-02"], [1.0, 2.0])
         df2 = self._df(["2026-04-01", "2026-04-02"], [0.5, 1.5])
-        result = _reindexed_game_diff(df1, df2)
+        result = _reindexed_rolling_diff(df1, df2)
         assert list(result["diff"]) == pytest.approx([0.5, 0.5])
 
-    def test_reads_per_game_values_not_rolling_ones(self) -> None:
+    def test_reads_rolling_values_not_per_game_ones(self) -> None:
         # Both columns present and deliberately disagreeing: the diff must
-        # follow "game". The old rolling-based version gave [9.0, 9.0].
+        # follow "rolling". Guards the revert of a per-game basis, whose
+        # extreme values flattened the panel.
         dates = pd.to_datetime(["2026-04-01", "2026-04-02"])
         df1 = pd.DataFrame({"date": dates, "game": [1.0, 2.0], "rolling": [10.0, 10.0]})
         df2 = pd.DataFrame({"date": dates, "game": [0.5, 0.5], "rolling": [1.0, 1.0]})
-        assert list(_reindexed_game_diff(df1, df2)["diff"]) == pytest.approx([0.5, 1.5])
+        assert list(_reindexed_rolling_diff(df1, df2)["diff"]) == pytest.approx([9.0, 9.0])
 
     def test_a_players_value_holds_until_they_next_play(self) -> None:
         # Different schedules: on 04-03 only player 2 played, so player 1's
         # 04-02 value carries forward rather than leaving a gap.
         df1 = self._df(["2026-04-01", "2026-04-02"], [5.0, 6.0])
         df2 = self._df(["2026-04-01", "2026-04-03"], [1.0, 2.0])
-        result = _reindexed_game_diff(df1, df2)
+        result = _reindexed_rolling_diff(df1, df2)
         assert list(result["date"].dt.strftime("%Y-%m-%d")) == [
             "2026-04-01", "2026-04-02", "2026-04-03"]
         # 04-02: p1's new 6.0 vs p2's held 1.0. 04-03: p1's held 6.0 vs p2's new 2.0.
