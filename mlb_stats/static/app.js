@@ -490,9 +490,8 @@ const VELO_PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
                       "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"];
 
 async function plotVelo(player, season, start, end, box, markDate) {
-  let url = `/api/pitch-velocities?name=${encodeURIComponent(player)}&season=${season}`;
-  if (start) url += `&start=${start}`;
-  if (end) url += `&end=${end}`;
+  const url = `/api/pitch-velocities?name=${encodeURIComponent(player)}&season=${season}`
+            + dateRangeQuery(start, end);
   const resp = await fetch(url);
   const payload = await resp.json();
   if (!resp.ok) throw new Error(payload.detail || "Request failed");
@@ -610,11 +609,10 @@ function renderVeloTable(playerName, pitches, dates) {
 // plot_pitch_velocity_comparison). Real date x-axis, arranged stacked /
 // side-by-side / overlay.
 async function plotVeloCompare(player1, player2, season, start, end, pitchType, layoutMode, box, markDate) {
-  let url = `/api/pitch-velocities-compare?player1=${encodeURIComponent(player1)}`
-          + `&player2=${encodeURIComponent(player2)}&season=${season}`
-          + `&pitch_type=${encodeURIComponent(pitchType)}`;
-  if (start) url += `&start=${start}`;
-  if (end) url += `&end=${end}`;
+  const url = `/api/pitch-velocities-compare?player1=${encodeURIComponent(player1)}`
+            + `&player2=${encodeURIComponent(player2)}&season=${season}`
+            + `&pitch_type=${encodeURIComponent(pitchType)}`
+            + dateRangeQuery(start, end);
   const resp = await fetch(url);
   const payload = await resp.json();
   if (!resp.ok) throw new Error(payload.detail || "Request failed");
