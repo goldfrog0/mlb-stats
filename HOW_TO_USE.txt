@@ -490,13 +490,21 @@ PROJECT LAYOUT
 mlb_stats/stats.py   Registry of supported stats (STAT_CONFIGS). Each
                       entry declares its stat group, its season-
                       cumulative field name, and the per-game fields
-                      to sum for a correct rolling calculation.
-                      Add a new stat here — nothing else needs to
-                      change to support it.
+                      to sum for a correct rolling calculation --
+                      plus, where they differ from the default,
+                      "source" (where its rows come from, see
+                      loaders.py) and "rollup" ("sum" for counting
+                      stats like WAR, whose window is a running total
+                      rather than a rate). Add a new stat here —
+                      nothing else needs to change to support it.
 mlb_stats/api.py      API calls: find_player(), get_game_log(),
                       find_team(), get_team_schedule(), find_division(),
                       get_division_standings(), get_game_pitches(),
                       get_league_team_stats(), get_primary_position()
+mlb_stats/loaders.py  Turns a name + stat into a plot-ready DataFrame.
+                      A stat's "source" in STAT_CONFIGS picks the loader,
+                      so the CLI and web app can't drift apart on what a
+                      stat means -- they call the same function.
 mlb_stats/war.py      Approximate per-game WAR (bwar/pwar): linear
                       weights, league baselines derived from team
                       totals, positional adjustment, and

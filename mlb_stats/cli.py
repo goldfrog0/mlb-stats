@@ -6,29 +6,15 @@ import pandas as pd
 
 from mlb_stats.api import (
     find_division,
-    find_player,
-    find_team,
     get_division_standings,
-    get_game_log,
-    get_game_pitches,
-    get_league_team_stats,
-    get_primary_position,
-    get_team_schedule,
 )
 from mlb_stats.plots import (
     COMPARISON_LAYOUTS,
     DEFAULT_PITCH_TYPE,
     PITCH_BOX_STYLES,
     VELO_COMPARISON_LAYOUTS,
-    build_pitch_dataframe,
-    build_pitch_metric_dataframe,
-    build_stat_dataframe,
     build_standings_dataframe,
-    build_team_win_dataframe,
-    add_rolling_stat,
-    filter_games_by_date,
     filter_pitch_type,
-    filter_splits_by_date,
     format_before_after_table,
     format_pitch_comparison_table,
     format_pitch_table,
@@ -42,71 +28,12 @@ from mlb_stats.plots import (
     plot_stat,
     plot_stat_comparison,
 )
-from mlb_stats.stats import STAT_CONFIGS, get_stat_config
-from mlb_stats.war import build_war_approx_dataframe, league_fip, league_woba, position_adjustment
+from mlb_stats.loaders import load_pitch_dataframe, load_stat_dataframe
+from mlb_stats.stats import STAT_CONFIGS
 
 DEFAULT_WINDOW = 5
 CURRENT_YEAR = datetime.date.today().year
 AUTO_SAVE = "__auto__"  # sentinel for --save passed with no filename
-
-
-def _load_stat_dataframe(
-    name: str, season: int, stat_key: str, window: int,
-    start_date: str | None = None, end_date: str | None = None,
-) -> tuple[pd.DataFrame, str]:
-    """Look up a player or team, pull their game log/schedule for
-    stat_key, and return the rolling-stat DataFrame alongside their
-    resolved full name. start_date/end_date narrow the games considered
-    (inclusive); the rolling window then runs over what's left, so a
-    narrowed range starts its rolling line afresh rather than carrying
-    values in from before the range."""
-    config = get_stat_config(stat_key)
-    if config["group"] == "team":
-        team_id, full_name = find_team(name)
-        games = filter_games_by_date(get_team_schedule(team_id, season), start_date, end_date)
-        df = build_team_win_dataframe(games, team_id)
-    elif config.get("computation") == "pitch_events":
-        player_id, full_name = find_player(name)
-        splits = filter_splits_by_date(
-            get_game_log(player_id, season, "pitching"), start_date, end_date)
-        # Distinct name from the team branch's `games`, which is a plain
-        # schedule list rather than (split, pitches) pairs.
-        pitch_games = [(s, get_game_pitches(s["game"]["gamePk"])) for s in splits]
-        df = build_pitch_metric_dataframe(pitch_games, player_id, stat_key)
-    elif config.get("computation") == "war_approx":
-        player_id, full_name = find_player(name)
-        splits = filter_splits_by_date(
-            get_game_log(player_id, season, config["group"]), start_date, end_date)
-        # League baselines stay full-season on purpose: they're the
-        # league's context for the whole year, not of the chosen window.
-        team_totals = get_league_team_stats(season, config["group"])
-        if config["group"] == "batting":
-            baseline = league_woba(team_totals)
-            pos_adj = position_adjustment(get_primary_position(player_id))
-        else:
-            baseline = league_fip(team_totals)
-            pos_adj = 0.0
-        df = build_war_approx_dataframe(splits, config["group"], baseline, pos_adj)
-    else:
-        player_id, full_name = find_player(name)
-        splits = filter_splits_by_date(
-            get_game_log(player_id, season, config["group"]), start_date, end_date)
-        df = build_stat_dataframe(splits, stat_key)
-    df = add_rolling_stat(df, stat_key, window)
-    return df, full_name
-
-
-def _load_pitch_dataframe(
-    name: str, season: int, start_date: str | None, end_date: str | None,
-) -> tuple[pd.DataFrame, str]:
-    """Look up a pitcher, find their games in the date range from the
-    pitching game log, and pull each game's play-by-play pitch data."""
-    player_id, full_name = find_player(name)
-    splits = get_game_log(player_id, season, "pitching")
-    splits = filter_splits_by_date(splits, start_date, end_date)
-    games = [(s, get_game_pitches(s["game"]["gamePk"])) for s in splits]
-    df = build_pitch_dataframe(games, player_id)
-    return df, full_name
 
 
 def _filter_single_velo(df: pd.DataFrame, pitch_type: str, pitcher_name: str) -> pd.DataFrame:
@@ -317,8 +244,8 @@ def main() -> None:
             plot_standings(df, division_name, args.season, save_path=save_path)
         elif args.velo and args.player2:
             pitch_type = args.pitch_type or DEFAULT_PITCH_TYPE
-            df1, name1 = _load_pitch_dataframe(args.player, args.season, args.start_date, args.end_date)
-            df2, name2 = _load_pitch_dataframe(args.player2, args.season, args.start_date, args.end_date)
+            df1, name1 = load_pitch_dataframe(args.player, args.season, args.start_date, args.end_date)
+            df2, name2 = load_pitch_dataframe(args.player2, args.season, args.start_date, args.end_date)
             by_game1 = pitch_velocity_by_game(df1, pitch_type, name1)
             by_game2 = pitch_velocity_by_game(df2, pitch_type, name2)
 
@@ -341,7 +268,7 @@ def main() -> None:
                                             pitch_type, layout=args.layout, save_path=save_path,
                                             box=bool(args.box), mark_date=args.mark_date)
         elif args.velo:
-            df, full_name = _load_pitch_dataframe(args.player, args.season, args.start_date, args.end_date)
+            df, full_name = load_pitch_dataframe(args.player, args.season, args.start_date, args.end_date)
             if args.pitch_type:
                 df = _filter_single_velo(df, args.pitch_type, full_name)
 
@@ -361,9 +288,9 @@ def main() -> None:
             plot_pitch_velocities(df, full_name, args.season, save_path=save_path,
                                   box=args.box, mark_date=args.mark_date)
         elif args.player2:
-            df1, name1 = _load_stat_dataframe(args.player, args.season, args.stat, args.window,
+            df1, name1 = load_stat_dataframe(args.player, args.season, args.stat, args.window,
                                               args.start_date, args.end_date)
-            df2, name2 = _load_stat_dataframe(args.player2, args.season, args.stat, args.window,
+            df2, name2 = load_stat_dataframe(args.player2, args.season, args.stat, args.window,
                                               args.start_date, args.end_date)
 
             if args.table:
@@ -392,7 +319,7 @@ def main() -> None:
                                   layout=args.layout, show_diff=args.diff,
                                   mark_date=args.mark_date)
         else:
-            df, full_name = _load_stat_dataframe(args.player, args.season, args.stat, args.window,
+            df, full_name = load_stat_dataframe(args.player, args.season, args.stat, args.window,
                                                  args.start_date, args.end_date)
 
             if args.table:

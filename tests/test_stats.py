@@ -4,6 +4,7 @@ at runtime for whoever first plots that stat."""
 
 import pytest
 
+from mlb_stats.loaders import SOURCE_LOADERS
 from mlb_stats.stats import STAT_CONFIGS, get_stat_config
 
 
@@ -17,21 +18,31 @@ def test_every_config_is_complete() -> None:
             # Composite stats delegate entirely to their components.
             for component in config["composite_of"]:
                 assert component in STAT_CONFIGS, f"{key} references unknown stat {component}"
-        elif "computation" in config:
-            # Bespoke-source stats: the marker must be one the loaders
-            # actually dispatch on, or the stat silently falls through to
-            # the plain game-log path and reads the wrong fields.
-            assert config["computation"] in ("war_approx", "pitch_events"), key
-            if config["computation"] == "pitch_events":
-                # Still an ordinary rate once its counts exist, so it must
-                # carry the fields the rate machinery sums.
-                assert config["numerator_fields"], key
-                assert config["denominator_fields"], key
-                assert config["multiplier"], key
+        elif config.get("rollup") == "sum":
+            # A counting stat carries its own per-game column rather than
+            # a numerator/denominator pair, so it needs neither.
+            pass
         else:
+            # Everything else is an ordinary rate, whatever source its
+            # rows came from, so it must carry the fields to sum.
             assert config["numerator_fields"], key
             assert config["denominator_fields"], key
             assert config["multiplier"], key
+
+
+def test_every_source_names_a_real_loader() -> None:
+    """A typo'd or unregistered source would otherwise surface as a
+    KeyError the first time somebody plots that stat."""
+    for key, config in STAT_CONFIGS.items():
+        source = config.get("source")
+        if source is not None:
+            assert source in SOURCE_LOADERS, f"{key} names unknown source {source!r}"
+
+
+def test_rollup_is_a_value_the_plotting_code_handles() -> None:
+    for key, config in STAT_CONFIGS.items():
+        rollup = config.get("rollup")
+        assert rollup in (None, "sum"), key
 
 
 def test_composite_components_are_not_themselves_composite() -> None:

@@ -7,14 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 import mlb_stats.web as web
+import mlb_stats.loaders as loaders
 
 client = TestClient(web.app)
 
 
 @pytest.fixture
 def fake_api(monkeypatch, pitching_splits):
-    monkeypatch.setattr(web, "find_player", lambda name: (660271, f"Resolved {name}"))
-    monkeypatch.setattr(web, "get_game_log", lambda pid, season, group: pitching_splits)
+    monkeypatch.setattr(loaders, "find_player", lambda name: (660271, f"Resolved {name}"))
+    monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: pitching_splits)
 
 
 class TestStaticFrontend:
@@ -60,7 +61,7 @@ class TestPlayerEndpoint:
         def raise_not_found(name):
             raise ValueError(f"No player found for '{name}'")
 
-        monkeypatch.setattr(web, "find_player", raise_not_found)
+        monkeypatch.setattr(loaders, "find_player", raise_not_found)
         resp = client.get("/api/player", params={"name": "Zzz"})
         assert resp.status_code == 404
         assert resp.json()["detail"] == "No player found for 'Zzz'"
@@ -69,8 +70,8 @@ class TestPlayerEndpoint:
 class TestTeamStat:
     @pytest.fixture
     def fake_team_api(self, monkeypatch, team_schedule_games):
-        monkeypatch.setattr(web, "find_team", lambda name: (119, f"Resolved {name}"))
-        monkeypatch.setattr(web, "get_team_schedule", lambda team_id, season: team_schedule_games)
+        monkeypatch.setattr(loaders, "find_team", lambda name: (119, f"Resolved {name}"))
+        monkeypatch.setattr(loaders, "get_team_schedule", lambda team_id, season: team_schedule_games)
 
     def test_player_endpoint_routes_team_stat_through_team_lookup(self, fake_team_api) -> None:
         resp = client.get("/api/player", params={"name": "Dodgers", "stat": "win_pct"})
@@ -84,7 +85,7 @@ class TestTeamStat:
         def raise_not_found(name):
             raise ValueError(f"No team found for '{name}'")
 
-        monkeypatch.setattr(web, "find_team", raise_not_found)
+        monkeypatch.setattr(loaders, "find_team", raise_not_found)
         resp = client.get("/api/player", params={"name": "Zzz", "stat": "win_pct"})
         assert resp.status_code == 404
         assert resp.json()["detail"] == "No team found for 'Zzz'"
@@ -105,10 +106,10 @@ class TestWarApproxStat:
     def fake_war_api(self, monkeypatch, batting_splits):
         league = [{"atBats": 100, "hits": 25, "doubles": 5, "triples": 1, "homeRuns": 3,
                    "baseOnBalls": 10, "intentionalWalks": 1, "hitByPitch": 2, "sacFlies": 2}]
-        monkeypatch.setattr(web, "find_player", lambda name: (660271, f"Resolved {name}"))
-        monkeypatch.setattr(web, "get_game_log", lambda pid, season, group: batting_splits)
-        monkeypatch.setattr(web, "get_league_team_stats", lambda season, group: league)
-        monkeypatch.setattr(web, "get_primary_position", lambda pid: "DH")
+        monkeypatch.setattr(loaders, "find_player", lambda name: (660271, f"Resolved {name}"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: batting_splits)
+        monkeypatch.setattr(loaders, "get_league_team_stats", lambda season, group: league)
+        monkeypatch.setattr(loaders, "get_primary_position", lambda pid: "DH")
 
     def test_bwar_flows_through_the_player_endpoint(self, fake_war_api) -> None:
         resp = client.get("/api/player", params={"name": "Someone", "stat": "bwar"})
@@ -128,9 +129,9 @@ class TestWarApproxStat:
 class TestPitchVelocitiesEndpoint:
     @pytest.fixture
     def fake_velo_api(self, monkeypatch, velo_game_splits, game_pitches_by_pk):
-        monkeypatch.setattr(web, "find_player", lambda name: (694973, f"Resolved {name}"))
-        monkeypatch.setattr(web, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(web, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, f"Resolved {name}"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
 
     def test_response_shape(self, fake_velo_api) -> None:
         resp = client.get("/api/pitch-velocities", params={"name": "Someone"})
@@ -159,7 +160,7 @@ class TestPitchVelocitiesEndpoint:
         def raise_not_found(name):
             raise ValueError(f"No player found for '{name}'")
 
-        monkeypatch.setattr(web, "find_player", raise_not_found)
+        monkeypatch.setattr(loaders, "find_player", raise_not_found)
         resp = client.get("/api/pitch-velocities", params={"name": "Zzz"})
         assert resp.status_code == 404
 
@@ -171,9 +172,9 @@ class TestPitchVelocitiesEndpoint:
 class TestPitchVelocitiesCompareEndpoint:
     @pytest.fixture
     def fake_velo_api(self, monkeypatch, velo_game_splits, game_pitches_by_pk):
-        monkeypatch.setattr(web, "find_player", lambda name: (694973, f"Resolved {name}"))
-        monkeypatch.setattr(web, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(web, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, f"Resolved {name}"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
 
     def test_response_shape(self, fake_velo_api) -> None:
         resp = client.get("/api/pitch-velocities-compare",

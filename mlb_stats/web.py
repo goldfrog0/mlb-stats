@@ -15,31 +15,16 @@ from fastapi.staticfiles import StaticFiles
 
 from mlb_stats.api import (
     find_division,
-    find_player,
-    find_team,
     get_division_standings,
-    get_game_log,
-    get_game_pitches,
-    get_league_team_stats,
-    get_primary_position,
-    get_team_schedule,
     search_players,
 )
 from mlb_stats.plots import (
     DEFAULT_PITCH_TYPE,
-    build_pitch_dataframe,
-    build_pitch_metric_dataframe,
     build_standings_dataframe,
-    build_stat_dataframe,
-    build_team_win_dataframe,
-    add_rolling_stat,
-    compute_game_value,
-    filter_games_by_date,
-    filter_splits_by_date,
     pitch_velocity_by_game,
 )
+from mlb_stats.loaders import load_pitch_dataframe, load_stat_dataframe
 from mlb_stats.stats import STAT_CONFIGS, get_stat_config
-from mlb_stats.war import build_war_approx_dataframe, league_fip, league_woba, position_adjustment
 
 app = FastAPI(title="MLB Stats")
 
@@ -59,56 +44,6 @@ def _serialize(df: pd.DataFrame) -> list[dict[str, Any]]:
     out = df[["date", "opponent", "game", "cumulative", "rolling"]].copy()
     out["date"] = out["date"].dt.strftime("%Y-%m-%d")
     return out.where(pd.notna(out), None).to_dict(orient="records")
-
-
-def _load_pitch_df(
-    name: str, season: int | None, start: str | None, end: str | None,
-) -> tuple[str, pd.DataFrame]:
-    """Resolve a pitcher and build their per-pitch DataFrame for the date
-    range (shared by the single and comparison velocity endpoints)."""
-    player_id, full_name = find_player(name)
-    splits = get_game_log(player_id, season or _current_season(), "pitching")
-    splits = filter_splits_by_date(splits, start, end)
-    games = [(s, get_game_pitches(s["game"]["gamePk"])) for s in splits]
-    return full_name, build_pitch_dataframe(games, player_id)
-
-
-def _load_stat_dataframe(
-    name: str, season: int, stat_key: str, window: int,
-    start: str | None = None, end: str | None = None,
-) -> tuple[pd.DataFrame, str]:
-    config = get_stat_config(stat_key)
-    if config["group"] == "team":
-        team_id, full_name = find_team(name)
-        games = filter_games_by_date(get_team_schedule(team_id, season), start, end)
-        df = build_team_win_dataframe(games, team_id)
-    elif config.get("computation") == "pitch_events":
-        player_id, full_name = find_player(name)
-        splits = filter_splits_by_date(get_game_log(player_id, season, "pitching"), start, end)
-        # Distinct name from the team branch's `games`, which is a plain
-        # schedule list rather than (split, pitches) pairs.
-        pitch_games = [(s, get_game_pitches(s["game"]["gamePk"])) for s in splits]
-        df = build_pitch_metric_dataframe(pitch_games, player_id, stat_key)
-    elif config.get("computation") == "war_approx":
-        player_id, full_name = find_player(name)
-        splits = filter_splits_by_date(get_game_log(player_id, season, config["group"]), start, end)
-        # League baselines stay full-season on purpose: they're the
-        # league's context for the year, not of the chosen window.
-        team_totals = get_league_team_stats(season, config["group"])
-        if config["group"] == "batting":
-            baseline = league_woba(team_totals)
-            pos_adj = position_adjustment(get_primary_position(player_id))
-        else:
-            baseline = league_fip(team_totals)
-            pos_adj = 0.0
-        df = build_war_approx_dataframe(splits, config["group"], baseline, pos_adj)
-    else:
-        player_id, full_name = find_player(name)
-        splits = filter_splits_by_date(get_game_log(player_id, season, config["group"]), start, end)
-        df = build_stat_dataframe(splits, stat_key)
-    df = add_rolling_stat(df, stat_key, window)
-    df["game"] = compute_game_value(df, stat_key)
-    return df, full_name
 
 
 @app.get("/api/search-players")
@@ -134,7 +69,7 @@ def player_stat(
     start: str | None = None, end: str | None = None,
 ) -> dict[str, Any]:
     try:
-        df, full_name = _load_stat_dataframe(
+        df, full_name = load_stat_dataframe(
             name, season or _current_season(), stat, window, start, end)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -154,8 +89,8 @@ def compare_stat(
 ) -> dict[str, Any]:
     try:
         season = season or _current_season()
-        df1, name1 = _load_stat_dataframe(player1, season, stat, window, start, end)
-        df2, name2 = _load_stat_dataframe(player2, season, stat, window, start, end)
+        df1, name1 = load_stat_dataframe(player1, season, stat, window, start, end)
+        df2, name2 = load_stat_dataframe(player2, season, stat, window, start, end)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -176,7 +111,7 @@ def pitch_velocities(
     per-game grouping, so no rolling/serialization machinery applies --
     dates are already plain ISO strings in the pitch DataFrame."""
     try:
-        full_name, df = _load_pitch_df(name, season, start, end)
+        df, full_name = load_pitch_dataframe(name, season or _current_season(), start, end)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -194,8 +129,8 @@ def pitch_velocities_compare(
     draws the mean line over the min/max band."""
     resolved_type = pitch_type or DEFAULT_PITCH_TYPE
     try:
-        name1, df1 = _load_pitch_df(player1, season, start, end)
-        name2, df2 = _load_pitch_df(player2, season, start, end)
+        df1, name1 = load_pitch_dataframe(player1, season or _current_season(), start, end)
+        df2, name2 = load_pitch_dataframe(player2, season or _current_season(), start, end)
         by_game1 = pitch_velocity_by_game(df1, resolved_type, name1)
         by_game2 = pitch_velocity_by_game(df2, resolved_type, name2)
     except ValueError as e:

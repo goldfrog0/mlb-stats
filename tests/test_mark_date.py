@@ -8,6 +8,7 @@ values 0, 1.5, 3, 4.5, 6, 6.75 (earned runs 0..5 over 6-ish innings).
 import pytest
 
 import mlb_stats.cli as cli
+import mlb_stats.loaders as loaders
 import mlb_stats.plots as plots
 from mlb_stats.plots import (
     _mark_position_on_index_axis,
@@ -158,8 +159,8 @@ class TestMarkerDrawnOncePerAxes:
 class TestCli:
     @pytest.fixture
     def fake_api(self, monkeypatch, pitching_splits):
-        monkeypatch.setattr(cli, "find_player", lambda name: (660271, "Test Pitcher"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: pitching_splits)
+        monkeypatch.setattr(loaders, "find_player", lambda name: (660271, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: pitching_splits)
 
     def test_prints_before_after_block_with_table(
         self, fake_api, monkeypatch, tmp_path, capsys,
@@ -215,8 +216,8 @@ class TestCli:
         later = [dict(s, date=s["date"].replace("2026", "2027")) for s in pitching_splits]
         logs = iter([pitching_splits, later])
         names = iter(["Early Pitcher", "Late Pitcher"])
-        monkeypatch.setattr(cli, "find_player", lambda name: (1, next(names)))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: next(logs))
+        monkeypatch.setattr(loaders, "find_player", lambda name: (1, next(names)))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: next(logs))
         monkeypatch.setattr("sys.argv", [
             "mlb-stats", "A", "B", "--stat", "era", "--mark-date", "2026-04-04",
             "--save", str(tmp_path / "c.png"),
@@ -238,9 +239,9 @@ class TestCli:
     def test_velo_accepts_a_marker(
         self, monkeypatch, tmp_path, velo_game_splits, game_pitches_by_pk,
     ) -> None:
-        monkeypatch.setattr(cli, "find_player", lambda name: (694973, "Test Pitcher"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(cli, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
         out = tmp_path / "v.png"
         monkeypatch.setattr("sys.argv", [
             "mlb-stats", "Test Pitcher", "--velo", "--mark-date", "2026-06-06", "--save", str(out),

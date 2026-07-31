@@ -105,6 +105,7 @@ mlb_stats/
 ├── api.py      # MLB Stats API calls (players and teams)
 ├── plots.py    # Data shaping + matplotlib charting (used by the CLI)
 ├── war.py      # Approximate per-game WAR (bwar/pwar stats)
+├── loaders.py  # Fetches each stat's per-game rows (shared by CLI + web)
 ├── cli.py      # CLI entry point (mlb-stats command)
 ├── web.py      # FastAPI backend (JSON endpoints for the browser UI)
 └── static/     # Browser UI frontend (HTML/CSS/JS, Plotly.js)
