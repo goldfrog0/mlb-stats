@@ -300,7 +300,8 @@ def build_pitch_metric_dataframe(
     config = get_stat_config(stat_key)
     numerator = _weighted_numerator(df, config["numerator_fields"])
     denominator = _denominator(df, config["denominator_fields"])
-    df["cumulative"] = (numerator.cumsum() / denominator.cumsum()) * config["multiplier"]
+    df["cumulative"] = ((numerator.cumsum() / denominator.cumsum()) * config["multiplier"]
+                        + config.get("constant", 0.0))
     return df
 
 
@@ -703,12 +704,12 @@ def plot_stat_comparison(
         _draw_diff_panel(diff_ax, df1, name1, df2, name2, color1, color2, label)
 
     if mark_date:
-        # Every panel shares the date axis, so mark them all.
-        marked = {id(ax) for ax, *_ in panels}
-        for ax, *_ in panels:
-            _draw_mark_line(ax, pd.Timestamp(mark_date), mark_date)
-        if diff_ax is not None and id(diff_ax) not in marked:
-            _draw_mark_line(diff_ax, pd.Timestamp(mark_date), mark_date)
+        # Every panel shares the date axis, so mark them all. Iterating the
+        # figure's own axes rather than `panels` matters: in overlay layout
+        # `panels` names the same Axes twice, which drew the line and its
+        # label twice on top of each other.
+        for panel_ax in fig.axes:
+            _draw_mark_line(panel_ax, pd.Timestamp(mark_date), mark_date)
 
     plt.tight_layout()
     _finish_plot(save_path)

@@ -9,6 +9,7 @@ import pytest
 
 import mlb_stats.cli as cli
 import mlb_stats.loaders as loaders
+import mlb_stats.plots as plots
 from mlb_stats.plots import (
     _mark_position_on_index_axis,
     add_rolling_stat,
@@ -123,6 +124,38 @@ class TestPlotRenders:
         assert out.exists() and out.stat().st_size > 0
 
 
+class TestMarkerDrawnOncePerAxes:
+    """Overlay layout names the same Axes twice in `panels`, which drew
+    the marker line and its date label twice on top of each other --
+    visibly bolder than in the other layouts. Marking is driven off the
+    figure's own axes instead, so this asserts the invariant directly
+    rather than the mechanism."""
+
+    @pytest.mark.parametrize("show_diff", [False, True])
+    @pytest.mark.parametrize("layout", ["overlay", "stacked", "side-by-side"])
+    def test_no_axes_is_marked_twice(
+        self, df, tmp_path, monkeypatch, layout, show_diff,
+    ) -> None:
+        marked: list[int] = []
+        real = plots._draw_mark_line
+
+        def spy(ax, x, label):
+            marked.append(id(ax))
+            real(ax, x, label)
+
+        monkeypatch.setattr(plots, "_draw_mark_line", spy)
+        plots.plot_stat_comparison(
+            df, "A", df, "B", 2026, 3, "era",
+            save_path=str(tmp_path / f"{layout}-{show_diff}.png"),
+            layout=layout, show_diff=show_diff, mark_date="2026-04-04",
+        )
+
+        assert len(marked) == len(set(marked)), "an axes was marked more than once"
+        # Overlay puts both players on one axes; the others get one each.
+        expected = (1 if layout == "overlay" else 2) + (1 if show_diff else 0)
+        assert len(marked) == expected
+
+
 class TestCli:
     @pytest.fixture
     def fake_api(self, monkeypatch, pitching_splits):
@@ -172,6 +205,29 @@ class TestCli:
         ])
         cli.main()
         assert capsys.readouterr().out.count("Before/after 2026-04-04:") == 2
+
+    def test_comparison_warns_for_the_second_player_too(
+        self, monkeypatch, tmp_path, capsys, pitching_splits,
+    ) -> None:
+        """A date inside player 1's season can fall outside player 2's --
+        the note has to name both, or a 0-game column reads as real."""
+        # Player 2's games are a year later, so the mark date precedes all
+        # of them while sitting inside player 1's range.
+        later = [dict(s, date=s["date"].replace("2026", "2027")) for s in pitching_splits]
+        logs = iter([pitching_splits, later])
+        names = iter(["Early Pitcher", "Late Pitcher"])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (1, next(names)))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: next(logs))
+        monkeypatch.setattr("sys.argv", [
+            "mlb-stats", "A", "B", "--stat", "era", "--mark-date", "2026-04-04",
+            "--save", str(tmp_path / "c.png"),
+        ])
+        cli.main()
+        printed = capsys.readouterr().out
+        assert "Late Pitcher: Note:" in printed
+        assert "before the first game plotted" in printed
+        # Player 1's range contains the date, so they get no note.
+        assert "Early Pitcher:" not in printed
 
     def test_mark_date_with_standings_is_a_usage_error(self, monkeypatch) -> None:
         monkeypatch.setattr("sys.argv",

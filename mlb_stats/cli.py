@@ -52,11 +52,14 @@ def _load_standings_dataframe(division_name: str, season: int) -> tuple[pd.DataF
     return df, full_name
 
 
-def _warn_mark_date(df: pd.DataFrame, mark_date: str) -> None:
-    """Print the out-of-range note once, if there is one."""
+def _warn_mark_date(df: pd.DataFrame, mark_date: str, name: str | None = None) -> None:
+    """Print the out-of-range note, if there is one. In a comparison each
+    side is checked separately -- a date inside one player's season can
+    still fall outside the other's -- so the note names whose games it
+    describes."""
     warning = mark_date_warning(df, mark_date)
     if warning:
-        print(warning)
+        print(f"{name}: {warning}" if name else warning)
 
 
 def _slugify(name: str) -> str:
@@ -98,10 +101,7 @@ def _auto_filename_velo(
     player: str, season: int, start_date: str | None, end_date: str | None, box: str | None = None,
 ) -> str:
     name = f"{_slugify(player)}_velo_{season}"
-    if start_date:
-        name += f"_from{start_date}"
-    if end_date:
-        name += f"_to{end_date}"
+    name += _date_range_suffix(start_date, end_date)
     if box:
         name += f"_box-{box}"
     return f"{name}_{_today_str()}.png"
@@ -261,7 +261,8 @@ def main() -> None:
                     name1, name2, pitch_type, args.season, args.layout, bool(args.box))
 
             if args.mark_date:
-                _warn_mark_date(by_game1, args.mark_date)
+                _warn_mark_date(by_game1, args.mark_date, name1)
+                _warn_mark_date(by_game2, args.mark_date, name2)
 
             plot_pitch_velocity_comparison(by_game1, name1, by_game2, name2, args.season,
                                             pitch_type, layout=args.layout, save_path=save_path,
@@ -310,7 +311,8 @@ def main() -> None:
                 )
 
             if args.mark_date:
-                _warn_mark_date(df1, args.mark_date)
+                _warn_mark_date(df1, args.mark_date, name1)
+                _warn_mark_date(df2, args.mark_date, name2)
 
             plot_stat_comparison(df1, name1, df2, name2, args.season, args.window, args.stat,
                                   save_path=save_path, show_cumulative=args.show_cumulative,
