@@ -7,6 +7,7 @@ import datetime
 import pytest
 
 import mlb_stats.cli as cli
+import mlb_stats.loaders as loaders
 
 
 class TestSlugify:
@@ -58,8 +59,8 @@ class TestCurrentYearDefault:
 @pytest.fixture
 def fake_api(monkeypatch, pitching_splits):
     """Patch the CLI's imported network functions to serve fixture data."""
-    monkeypatch.setattr(cli, "find_player", lambda name: (660271, "Test Pitcher"))
-    monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: pitching_splits)
+    monkeypatch.setattr(loaders, "find_player", lambda name: (660271, "Test Pitcher"))
+    monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: pitching_splits)
 
 
 class TestMain:
@@ -93,7 +94,7 @@ class TestMain:
         def raise_not_found(name):
             raise ValueError(f"No player found for '{name}'")
 
-        monkeypatch.setattr(cli, "find_player", raise_not_found)
+        monkeypatch.setattr(loaders, "find_player", raise_not_found)
         monkeypatch.setattr("sys.argv", ["mlb-stats", "Zzznotaplayer"])
         with pytest.raises(SystemExit) as excinfo:
             cli.main()
@@ -110,8 +111,8 @@ class TestMain:
         # A "team" group stat should route through find_team/get_team_schedule
         # instead of find_player/get_game_log, transparently to argparse --
         # same positional argument either way.
-        monkeypatch.setattr(cli, "find_team", lambda name: (119, "Los Angeles Dodgers"))
-        monkeypatch.setattr(cli, "get_team_schedule", lambda team_id, season: team_schedule_games)
+        monkeypatch.setattr(loaders, "find_team", lambda name: (119, "Los Angeles Dodgers"))
+        monkeypatch.setattr(loaders, "get_team_schedule", lambda team_id, season: team_schedule_games)
         out = tmp_path / "team.png"
         monkeypatch.setattr("sys.argv", [
             "mlb-stats", "Los Angeles Dodgers", "--stat", "win_pct", "--table", "--save", str(out),
@@ -123,7 +124,7 @@ class TestMain:
         def raise_not_found(name):
             raise ValueError(f"No team found for '{name}'")
 
-        monkeypatch.setattr(cli, "find_team", raise_not_found)
+        monkeypatch.setattr(loaders, "find_team", raise_not_found)
         monkeypatch.setattr("sys.argv", ["mlb-stats", "Zzznotateam", "--stat", "win_pct"])
         with pytest.raises(SystemExit) as excinfo:
             cli.main()
@@ -148,10 +149,10 @@ class TestMain:
         # matter here, only that the pipeline runs them through league_woba.
         league = [{"atBats": 100, "hits": 25, "doubles": 5, "triples": 1, "homeRuns": 3,
                    "baseOnBalls": 10, "intentionalWalks": 1, "hitByPitch": 2, "sacFlies": 2}]
-        monkeypatch.setattr(cli, "find_player", lambda name: (660271, "Test Batter"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: batting_splits)
-        monkeypatch.setattr(cli, "get_league_team_stats", lambda season, group: league)
-        monkeypatch.setattr(cli, "get_primary_position", lambda pid: "DH")
+        monkeypatch.setattr(loaders, "find_player", lambda name: (660271, "Test Batter"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: batting_splits)
+        monkeypatch.setattr(loaders, "get_league_team_stats", lambda season, group: league)
+        monkeypatch.setattr(loaders, "get_primary_position", lambda pid: "DH")
         out = tmp_path / "bwar.png"
         monkeypatch.setattr("sys.argv", ["mlb-stats", "Test Batter", "--stat", "bwar", "--table", "--save", str(out)])
         cli.main()
@@ -161,7 +162,7 @@ class TestMain:
     def test_pwar_saves_chart(self, fake_api, monkeypatch, tmp_path) -> None:
         league = [{"homeRuns": 20, "baseOnBalls": 60, "hitBatsmen": 10, "strikeOuts": 200,
                    "inningsPitched": "300.0"}]
-        monkeypatch.setattr(cli, "get_league_team_stats", lambda season, group: league)
+        monkeypatch.setattr(loaders, "get_league_team_stats", lambda season, group: league)
         out = tmp_path / "pwar.png"
         monkeypatch.setattr("sys.argv", ["mlb-stats", "Test Pitcher", "--stat", "pwar", "--save", str(out)])
         cli.main()
@@ -170,9 +171,9 @@ class TestMain:
     def test_velo_saves_chart_and_prints_summary_table(
         self, monkeypatch, tmp_path, velo_game_splits, game_pitches_by_pk, capsys,
     ) -> None:
-        monkeypatch.setattr(cli, "find_player", lambda name: (694973, "Test Pitcher"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(cli, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
         out = tmp_path / "velo.png"
         monkeypatch.setattr("sys.argv", ["mlb-stats", "Test Pitcher", "--velo", "--table", "--save", str(out)])
         cli.main()
@@ -184,9 +185,9 @@ class TestMain:
     def test_velo_date_range_narrows_the_games(
         self, monkeypatch, tmp_path, velo_game_splits, game_pitches_by_pk, capsys,
     ) -> None:
-        monkeypatch.setattr(cli, "find_player", lambda name: (694973, "Test Pitcher"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(cli, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
         monkeypatch.setattr("sys.argv", [
             "mlb-stats", "Test Pitcher", "--velo", "--start-date", "2026-06-02",
             "--table", "--save", str(tmp_path / "v.png"),
@@ -205,9 +206,9 @@ class TestMain:
         self, monkeypatch, tmp_path, velo_game_splits, game_pitches_by_pk, capsys,
     ) -> None:
         names = iter(["Pitcher One", "Pitcher Two"])
-        monkeypatch.setattr(cli, "find_player", lambda name: (694973, next(names)))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(cli, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, next(names)))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
         out = tmp_path / "cmp.png"
         monkeypatch.setattr("sys.argv", [
             "mlb-stats", "One", "Two", "--velo", "--pitch-type", "fastball", "--table", "--save", str(out),
@@ -235,9 +236,9 @@ class TestMain:
     def test_velo_box_saves_chart(
         self, monkeypatch, tmp_path, velo_game_splits, game_pitches_by_pk, box,
     ) -> None:
-        monkeypatch.setattr(cli, "find_player", lambda name: (694973, "Test Pitcher"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(cli, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
         out = tmp_path / f"box_{box}.png"
         monkeypatch.setattr("sys.argv", ["mlb-stats", "Test Pitcher", "--velo", "--box", box, "--save", str(out)])
         cli.main()
@@ -260,9 +261,9 @@ class TestMain:
         self, monkeypatch, tmp_path, velo_game_splits, game_pitches_by_pk,
     ) -> None:
         names = iter(["Pitcher One", "Pitcher Two"])
-        monkeypatch.setattr(cli, "find_player", lambda name: (694973, next(names)))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(cli, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, next(names)))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
         out = tmp_path / "cmp_box.png"
         monkeypatch.setattr("sys.argv", [
             "mlb-stats", "One", "Two", "--velo", "--pitch-type", "fastball", "--box", "game", "--save", str(out),

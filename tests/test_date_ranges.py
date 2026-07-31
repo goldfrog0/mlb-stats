@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import mlb_stats.cli as cli
+import mlb_stats.loaders as loaders
 import mlb_stats.web as web
 from mlb_stats.plots import filter_games_by_date, filter_splits_by_date
 
@@ -46,13 +47,13 @@ class TestFilterGamesByDate:
 class TestCliDateRanges:
     @pytest.fixture
     def fake_player_api(self, monkeypatch, pitching_splits):
-        monkeypatch.setattr(cli, "find_player", lambda name: (660271, "Test Pitcher"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: pitching_splits)
+        monkeypatch.setattr(loaders, "find_player", lambda name: (660271, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: pitching_splits)
 
     @pytest.fixture
     def fake_team_api(self, monkeypatch, team_schedule_games):
-        monkeypatch.setattr(cli, "find_team", lambda name: (119, "Test Team"))
-        monkeypatch.setattr(cli, "get_team_schedule", lambda tid, season: team_schedule_games)
+        monkeypatch.setattr(loaders, "find_team", lambda name: (119, "Test Team"))
+        monkeypatch.setattr(loaders, "get_team_schedule", lambda tid, season: team_schedule_games)
 
     def test_narrows_a_player_stat(self, fake_player_api, monkeypatch, tmp_path, capsys) -> None:
         monkeypatch.setattr("sys.argv", [
@@ -78,9 +79,9 @@ class TestCliDateRanges:
     def test_narrows_a_pitch_event_stat(
         self, monkeypatch, tmp_path, capsys, velo_game_splits, game_pitches_by_pk,
     ) -> None:
-        monkeypatch.setattr(cli, "find_player", lambda name: (694973, "Test Pitcher"))
-        monkeypatch.setattr(cli, "get_game_log", lambda pid, season, group: velo_game_splits)
-        monkeypatch.setattr(cli, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        monkeypatch.setattr(loaders, "find_player", lambda name: (694973, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
         monkeypatch.setattr("sys.argv", [
             "mlb-stats", "Test Pitcher", "--stat", "whiff", "--start-date", "2026-06-06",
             "--table", "--save", str(tmp_path / "w.png"),
@@ -146,8 +147,8 @@ class TestAutoFilenameDateSuffixes:
 class TestWebDateRanges:
     @pytest.fixture
     def fake_api(self, monkeypatch, pitching_splits):
-        monkeypatch.setattr(web, "find_player", lambda name: (660271, f"Resolved {name}"))
-        monkeypatch.setattr(web, "get_game_log", lambda pid, season, group: pitching_splits)
+        monkeypatch.setattr(loaders, "find_player", lambda name: (660271, f"Resolved {name}"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: pitching_splits)
 
     def test_player_endpoint_narrows(self, fake_api) -> None:
         resp = client.get("/api/player", params={"name": "X", "start": "2026-04-04"})

@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 
 import mlb_stats.cli as cli
+import mlb_stats.loaders as loaders
 import mlb_stats.web as web
 from mlb_stats.plots import add_rolling_stat, build_pitch_metric_dataframe, compute_game_value
 
@@ -170,10 +171,10 @@ class TestContactQuality:
 class TestEndToEnd:
     @pytest.fixture
     def fake_api(self, monkeypatch, velo_game_splits, game_pitches_by_pk):
-        for module in (cli, web):
-            monkeypatch.setattr(module, "find_player", lambda name: (PITCHER_ID, "Test Pitcher"))
-            monkeypatch.setattr(module, "get_game_log", lambda pid, season, group: velo_game_splits)
-            monkeypatch.setattr(module, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
+        # One patch point now serves both surfaces: they share the loader.
+        monkeypatch.setattr(loaders, "find_player", lambda name: (PITCHER_ID, "Test Pitcher"))
+        monkeypatch.setattr(loaders, "get_game_log", lambda pid, season, group: velo_game_splits)
+        monkeypatch.setattr(loaders, "get_game_pitches", lambda pk: game_pitches_by_pk[pk])
 
     @pytest.mark.parametrize("stat_key", ["whiff", "csw", "chase", "exit_velo", "hard_hit"])
     def test_cli_saves_chart_and_prints_table(

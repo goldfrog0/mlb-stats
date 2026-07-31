@@ -35,17 +35,16 @@ class StatConfig(TypedDict):
     multiplier: NotRequired[float]
     constant: NotRequired[float]
     composite_of: NotRequired[list[str]]
-    # Escape hatch naming where a stat's per-game rows come from
-    # somewhere other than the plain game log:
-    #   "war_approx"   -> war.build_war_approx_dataframe (needs league
-    #                     baselines and a positional adjustment the rate
-    #                     machinery has no concept of; rolls up as sums,
-    #                     not rates)
-    #   "pitch_events" -> plots.build_pitch_metric_dataframe (counts
-    #                     derived from each game's play-by-play feed
-    #                     rather than its box score; an ordinary rate
-    #                     once those counts exist)
-    computation: NotRequired[str]
+    # Where this stat's per-game rows come from. Names a loader in
+    # loaders.SOURCE_LOADERS; omitted means the plain game log, which is
+    # most stats. Adding a stat that reuses an existing source needs no
+    # code outside this file.
+    source: NotRequired[str]
+    # How a window of rows is aggregated. Omitted means the usual rate
+    # (sum the numerators, sum the denominators, divide once). "sum" is
+    # for counting stats like WAR, where a window is a running total and
+    # dividing would be meaningless.
+    rollup: NotRequired[str]
 
 
 STAT_CONFIGS: dict[str, StatConfig] = {
@@ -100,13 +99,13 @@ STAT_CONFIGS: dict[str, StatConfig] = {
     # Plate-discipline rates. These live in the "pitching" group so they
     # sit with the other pitching stats everywhere they're listed, but
     # their per-game counts come from the play-by-play feed rather than
-    # the box score -- hence the computation marker. Percentages, so
+    # the box score -- hence the pitch_events source. Percentages, so
     # multiplier 100.
     "whiff": {
         "label": "Whiff%",
         "group": "pitching",
         "cumulative_field": None,
-        "computation": "pitch_events",
+        "source": "pitch_events",
         "numerator_fields": {"whiffs": 1},
         "denominator_fields": ["swings"],
         "multiplier": 100,
@@ -118,7 +117,7 @@ STAT_CONFIGS: dict[str, StatConfig] = {
         "label": "CSW%",
         "group": "pitching",
         "cumulative_field": None,
-        "computation": "pitch_events",
+        "source": "pitch_events",
         "numerator_fields": {"called_strikes": 1, "whiffs": 1},
         "denominator_fields": ["pitches"],
         "multiplier": 100,
@@ -127,7 +126,7 @@ STAT_CONFIGS: dict[str, StatConfig] = {
         "label": "Chase%",
         "group": "pitching",
         "cumulative_field": None,
-        "computation": "pitch_events",
+        "source": "pitch_events",
         "numerator_fields": {"chases": 1},
         "denominator_fields": ["out_zone_pitches"],
         "multiplier": 100,
@@ -142,7 +141,7 @@ STAT_CONFIGS: dict[str, StatConfig] = {
         "label": "Opp Exit Velo (mph)",
         "group": "pitching",
         "cumulative_field": None,
-        "computation": "pitch_events",
+        "source": "pitch_events",
         "numerator_fields": {"exit_velo_sum": 1},
         "denominator_fields": ["balls_in_play"],
         "multiplier": 1,
@@ -151,7 +150,7 @@ STAT_CONFIGS: dict[str, StatConfig] = {
         "label": "Hard-Hit%",
         "group": "pitching",
         "cumulative_field": None,
-        "computation": "pitch_events",
+        "source": "pitch_events",
         "numerator_fields": {"hard_hits": 1},
         "denominator_fields": ["balls_in_play"],
         "multiplier": 100,
@@ -190,17 +189,20 @@ STAT_CONFIGS: dict[str, StatConfig] = {
         "label": "Batting WAR (approx)",
         "group": "batting",
         "cumulative_field": None,
-        "computation": "war_approx",
+        "source": "war_approx",
+        "rollup": "sum",
     },
     "pwar": {
         "label": "Pitching WAR (approx)",
         "group": "pitching",
         "cumulative_field": None,
-        "computation": "war_approx",
+        "source": "war_approx",
+        "rollup": "sum",
     },
     "win_pct": {
         "label": "Win%",
         "group": "team",
+        "source": "team_schedule",
         # Unlike every other entry here, the "team" group doesn't go
         # through build_stat_dataframe (a team schedule is shaped nothing
         # like a player's game log), so this field isn't actually
